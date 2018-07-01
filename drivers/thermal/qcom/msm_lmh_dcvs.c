@@ -70,6 +70,8 @@ struct __limits_cdev_data {
 	u32 max_freq;
 };
 
+static bool lmh_enabled = false;
+
 struct limits_dcvs_hw {
 	char sensor_name[THERMAL_NAME_LENGTH];
 	uint32_t affinity;
@@ -258,11 +260,16 @@ static int enable_lmh(void)
 {
 	int ret = 0;
 
+	if (lmh_enabled)
+		return 0;
+
 	ret = qcom_scm_lmh_profile_change(1);
 	if (ret) {
 		pr_err("Error switching profile:[1]. err:%d\n", ret);
 		return ret;
 	}
+
+	lmh_enabled = true;
 
 	return ret;
 }
