@@ -20,6 +20,7 @@
 #include <linux/pm_opp.h>
 #include <linux/atomic.h>
 #include <linux/regulator/consumer.h>
+#include <linux/qcom_scm.h>
 
 #include <asm/smp_plat.h>
 #include <asm/cacheflush.h>
@@ -30,6 +31,12 @@
 #define LIMITS_NODE_DCVS		0x44435653
 
 #define LIMITS_SUB_FN_THERMAL		0x54484D4C
+#define LIMITS_SUB_FN_CRNT		0x43524E54
+#define LIMITS_SUB_FN_REL		0x52454C00
+#define LIMITS_SUB_FN_BCL		0x42434C00
+
+#define LIMITS_ALGO_MODE_ENABLE		0x454E424C
+
 #define LIMITS_HI_THRESHOLD		0x48494748
 #define LIMITS_LOW_THRESHOLD		0x4C4F5700
 #define LIMITS_ARM_THRESHOLD		0x41524D00
@@ -217,6 +224,49 @@ static irqreturn_t lmh_dcvs_handle_isr(int irq, void *data)
 	return IRQ_HANDLED;
 }
 
+static int limits_dcvs_write(uint32_t node_id, uint32_t fn,
+			      uint32_t setting, uint32_t val, uint32_t val1,
+			      bool enable_val1)
+{
+	int ret;
+	uint32_t *payload = NULL;
+	uint32_t payload_len;
+
+	payload_len = ((enable_val1) ? 6 : 5) * sizeof(uint32_t);
+	payload = kzalloc(payload_len, GFP_KERNEL);
+	if (!payload)
+		return -ENOMEM;
+
+	payload[0] = fn; /* algorithm */
+	payload[1] = 0; /* unused sub-algorithm */
+	payload[2] = setting;
+	payload[3] = enable_val1 ? 2 : 1; /* number of values */
+	payload[4] = val;
+	if (enable_val1)
+		payload[5] = val1;
+
+	__dma_flush_area(payload, payload_len);
+	ret = qcom_scm_lmh_limit_dcvsh(virt_to_phys(payload), payload_len,
+				       LIMITS_NODE_DCVS, node_id, 0);
+
+	kfree(payload);
+
+	return ret;
+}
+
+static int enable_lmh(void)
+{
+	int ret = 0;
+
+	ret = qcom_scm_lmh_profile_change(1);
+	if (ret) {
+		pr_err("Error switching profile:[1]. err:%d\n", ret);
+		return ret;
+	}
+
+	return ret;
+}
+
 static void limits_isens_qref_init(struct platform_device *pdev,
 					struct limits_dcvs_hw *hw,
 					int idx, char *reg_name,
@@ -345,6 +395,48 @@ static int limits_dcvs_probe(struct platform_device *pdev)
 		break;
 	default:
 		return -EINVAL;
+	}
+
+	/* Check legcay LMH HW enablement is needed or not */
+	if (of_property_read_bool(dn, "qcom,legacy-lmh-enable")) {
+		if (!qcom_scm_is_available())
+			return -EPROBE_DEFER;
+
+		/* Enable the thermal algorithm early */
+		ret = limits_dcvs_write(hw->affinity, LIMITS_SUB_FN_THERMAL,
+			 LIMITS_ALGO_MODE_ENABLE, 1, 0, 0);
+		if (ret) {
+			pr_err("Unable to enable THERM algo for cluster%d\n",
+				affinity);
+			return ret;
+		}
+		/* Enable the LMH outer loop algorithm */
+		ret = limits_dcvs_write(hw->affinity, LIMITS_SUB_FN_CRNT,
+			 LIMITS_ALGO_MODE_ENABLE, 1, 0, 0);
+		if (ret) {
+			pr_err("Unable to enable CRNT algo for cluster%d\n",
+				affinity);
+			return ret;
+		}
+		/* Enable the Reliability algorithm */
+		ret = limits_dcvs_write(hw->affinity, LIMITS_SUB_FN_REL,
+			 LIMITS_ALGO_MODE_ENABLE, 1, 0, 0);
+		if (ret) {
+			pr_err("Unable to enable REL algo for cluster%d\n",
+				affinity);
+			return ret;
+		}
+		/* Enable the BCL algorithm */
+		ret = limits_dcvs_write(hw->affinity, LIMITS_SUB_FN_BCL,
+			 LIMITS_ALGO_MODE_ENABLE, 1, 0, 0);
+		if (ret) {
+			pr_err("Unable to enable BCL algo for cluster%d\n",
+				affinity);
+			return ret;
+		}
+		ret = enable_lmh();
+		if (ret)
+			return ret;
 	}
 
 	addr = of_get_address(dn, 0, NULL, NULL);
