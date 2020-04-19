@@ -71,3 +71,5 @@ obj-$(CONFIG_LDO_VIBRATOR)	+= ldo_vibrator.o
 obj-$(CONFIG_SENSORS_TCS3490)	+= tcs3490.o
 
 obj-$(CONFIG_SIM_DETECT)	+= sim_detect.o
+
+obj-$(CONFIG_TOF_SENSOR)        += tof_sensor.o
