@@ -143,6 +143,15 @@ config QTI_QBG
 	  To compile this driver as a module, choose M here: the
 	  module will be called qti-qbg-main.
 
+config QNS_SYSTEM
+	bool "Qnovo QNS wrapper implementation"
+	help
+	  Say Y here to enable support for QNS system.
+	  QNS is a battery charging controller and it necessary to access a
+	  kernel driver for a battery charging.
+	  This adds sysfs interface which enables QNS daemon to access it.
+
+
 config SOMC_CHARGER_EXTENSION
 	bool "SoMC charger driver extension"
 	help
