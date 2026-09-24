@@ -29,7 +29,7 @@
 #endif
 #include <linux/input/clearpad.h>
 #include <linux/input/clearpad_evdt_helper.h>
-#include "../../../techpack/display/include/linux/incell.h"
+#include <linux/incell.h>
 
 #define SYN_CLEARPAD_VENDOR		0x1
 #define SYN_MAX_N_FINGERS		10

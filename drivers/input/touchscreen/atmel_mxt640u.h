@@ -23,7 +23,7 @@
 #include <linux/device.h>
 #include <linux/firmware.h>
 #include <drm/drm_panel.h>
-#include "../../../techpack/display/include/linux/incell.h"
+#include <linux/incell.h>
 
 #define LGE_TOUCH_NAME	"lge_touch"
 #define MXT_DEVICE_NAME	"touch_dev"
