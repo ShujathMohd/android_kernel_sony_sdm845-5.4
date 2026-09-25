@@ -950,14 +950,21 @@ static int qmp_edge_init(struct platform_device *pdev)
 	mdev->mbox_client.knows_txdone = true;
 	mdev->mbox_chan = mbox_request_channel(&mdev->mbox_client, 0);
 	if (IS_ERR(mdev->mbox_chan)) {
-		if (PTR_ERR(mdev->mbox_chan) != -ENODEV)
-			return PTR_ERR(mdev->mbox_chan);
+	    long err = PTR_ERR(mdev->mbox_chan);
 
-		mdev->mbox_chan = NULL;
+	    /*
+	     * qmp-aop is the mailbox controller itself and has no "mboxes"
+	     * property. Older mailbox core returned -ENODEV; newer returns
+	     * -ENOENT/-EINVAL. Treat all as "use legacy irq-reg-base IPC".
+	     */
+	    if (err != -ENODEV && err != -ENOENT && err != -EINVAL)
+		return err;
 
-		rc = qmp_parse_ipc(pdev);
-		if (rc)
-			return rc;
+	    mdev->mbox_chan = NULL;
+
+	    rc = qmp_parse_ipc(pdev);
+	    if (rc)
+		return rc;
 	}
 
 	key = "interrupts";
