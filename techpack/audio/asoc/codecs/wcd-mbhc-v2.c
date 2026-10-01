@@ -572,6 +572,9 @@ void wcd_mbhc_report_plug(struct wcd_mbhc *mbhc, int insertion,
 	bool is_pa_on = false;
 	u8 fsm_en = 0;
 	int extdev_type = 0;
+#ifdef CONFIG_ARCH_SONY_TAMA
+	bool skip_report = false;
+#endif
 
 	WCD_MBHC_RSC_ASSERT_LOCKED(mbhc);
 
@@ -624,6 +627,9 @@ void wcd_mbhc_report_plug(struct wcd_mbhc *mbhc, int insertion,
 #endif /* CONFIG_AUDIO_QGKI */
 		mbhc->current_plug = MBHC_PLUG_TYPE_NONE;
 		mbhc->force_linein = false;
+#ifdef CONFIG_ARCH_SONY_TAMA
+		mbhc->extn_cable_inserted = false;
+#endif
 	} else {
 		/*
 		 * Report removal of current jack type.
@@ -707,9 +713,13 @@ void wcd_mbhc_report_plug(struct wcd_mbhc *mbhc, int insertion,
 		else if (jack_type == SND_JACK_HEADSET) {
 			mbhc->current_plug = MBHC_PLUG_TYPE_HEADSET;
 			mbhc->jiffies_atreport = jiffies;
-		} else if (jack_type == SND_JACK_LINEOUT)
+		} else if (jack_type == SND_JACK_LINEOUT) {
 			mbhc->current_plug = MBHC_PLUG_TYPE_HIGH_HPH;
-		else {
+#ifdef CONFIG_ARCH_SONY_TAMA
+			skip_report = true;
+			pr_debug("%s: extension cable detected\n", __func__);
+#endif
+		} else {
 			pr_debug("%s: invalid Jack type %d\n",__func__, jack_type);
 		}
 
@@ -785,11 +795,21 @@ void wcd_mbhc_report_plug(struct wcd_mbhc *mbhc, int insertion,
 		    mbhc->mbhc_cb->mbhc_micb_ramp_control)
 			mbhc->mbhc_cb->mbhc_micb_ramp_control(component, false);
 
+#ifdef CONFIG_ARCH_SONY_TAMA
+		if (skip_report) {
+			pr_debug("%s: Skip reporting insertion\n", __func__);
+			goto skip;
+		}
+#endif
+
 		pr_debug("%s: Reporting insertion %d(%x)\n", __func__,
 			 jack_type, mbhc->hph_status);
 		wcd_mbhc_jack_report(mbhc, &mbhc->headset_jack,
 				    (mbhc->hph_status | SND_JACK_MECHANICAL),
 				    WCD_MBHC_JACK_MASK);
+#ifdef CONFIG_ARCH_SONY_TAMA
+skip:
+#endif
 		wcd_mbhc_clr_and_turnon_hph_padac(mbhc);
 	}
 	pr_debug("%s: leave hph_status %x\n", __func__, mbhc->hph_status);
@@ -2174,6 +2194,9 @@ int wcd_mbhc_init(struct wcd_mbhc *mbhc, struct snd_soc_component *component,
 	mbhc->is_hs_recording = false;
 	mbhc->is_extn_cable = false;
 	mbhc->extn_cable_hph_rem = false;
+#ifdef CONFIG_ARCH_SONY_TAMA
+	mbhc->extn_cable_inserted = false;
+#endif
 	mbhc->hph_type = WCD_MBHC_HPH_NONE;
 	mbhc->wcd_mbhc_regs = wcd_mbhc_regs;
 	mbhc->swap_thr = GND_MIC_SWAP_THRESHOLD;

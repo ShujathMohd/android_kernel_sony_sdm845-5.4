@@ -19,7 +19,11 @@
 #define WCD_MBHC_DEF_BUTTONS 8
 #define WCD_MBHC_KEYCODE_NUM 8
 #define WCD_MBHC_USLEEP_RANGE_MARGIN_US 100
+#ifdef CONFIG_ARCH_SONY_TAMA
+#define WCD_MBHC_THR_HS_MICB_MV  2750
+#else
 #define WCD_MBHC_THR_HS_MICB_MV  2700
+#endif
 /* z value defined in Ohms */
 #define WCD_MONO_HS_MIN_THR	2
 #define WCD_MBHC_STRINGIFY(s)  __stringify(s)
@@ -144,11 +148,16 @@ do {                                                    \
 #define MBHC_BUTTON_PRESS_THRESHOLD_MIN 250
 #define GND_MIC_SWAP_THRESHOLD 4
 #define GND_MIC_USBC_SWAP_THRESHOLD 2
+#ifdef CONFIG_ARCH_SONY_TAMA
+#define WCD_FAKE_REMOVAL_MIN_PERIOD_MS 150
+#define FAKE_REM_RETRY_ATTEMPTS 10
+#else
 #define WCD_FAKE_REMOVAL_MIN_PERIOD_MS 100
+#define FAKE_REM_RETRY_ATTEMPTS 3
+#endif
 #define HS_VREF_MIN_VAL 1400
 #define FW_READ_ATTEMPTS 15
 #define FW_READ_TIMEOUT 4000000
-#define FAKE_REM_RETRY_ATTEMPTS 3
 #define HPHL_CROSS_CONN_THRESHOLD 100
 #define HPHR_CROSS_CONN_THRESHOLD 100
 
@@ -600,6 +609,9 @@ struct wcd_mbhc {
 	bool skip_imped_detection;
 	bool is_btn_already_regd;
 	bool extn_cable_hph_rem;
+#ifdef CONFIG_ARCH_SONY_TAMA
+	bool extn_cable_inserted;
+#endif
 
 	struct snd_soc_component *component;
 	/* Work to perform MBHC Firmware Read */
