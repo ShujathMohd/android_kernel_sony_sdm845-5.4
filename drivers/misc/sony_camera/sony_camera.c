@@ -777,10 +777,10 @@ static irqreturn_t sony_camera_irq_handler(int irq, void *info)
 	desc = irq_to_desc(irq);
 	if (desc != NULL && !strcmp(desc->action->name, SONY_CAMERA_GPIO_IRQ_SOF)) {
 		struct sony_camera_event_data camera_event;
-		struct timespec ts;
+		struct timespec64 ts;
 		unsigned long sof_lock_flags;
 
-		get_monotonic_boottime(&ts);
+		ktime_get_boottime_ts64(&ts);
 		memset(&camera_event, 0, sizeof(camera_event));
 		spin_lock_irqsave(&camera_data->sof_lock, sof_lock_flags);
 		camera_data->sof_count++;
