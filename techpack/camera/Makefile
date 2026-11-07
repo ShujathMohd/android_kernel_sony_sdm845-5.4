@@ -94,7 +94,7 @@ endif
 
 endif
 
-ifneq (,$(filter $(CONFIG_SPECTRA_CAMERA), y m))
+ifdef CONFIG_SPECTRA_CAMERA_KONA
 # Use USERINCLUDE when you must reference the UAPI directories only.
 USERINCLUDE     += \
                 -I$(srctree)/techpack/camera/include/uapi
@@ -105,6 +105,4 @@ LINUXINCLUDE    += \
                 -I$(srctree)/techpack/camera/include/uapi \
                 -I$(srctree)/techpack/camera/include
 obj-y += drivers/
-else
-$(info Target not found)
 endif

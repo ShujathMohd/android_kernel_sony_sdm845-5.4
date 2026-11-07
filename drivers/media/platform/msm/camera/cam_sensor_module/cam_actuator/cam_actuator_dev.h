@@ -37,9 +37,12 @@
 #define NUM_MASTERS 2
 #define NUM_QUEUES 2
 
+#ifndef TRUE
 #define TRUE  1
+#endif
+#ifndef FALSE
 #define FALSE 0
-
+#endif
 #define ACTUATOR_DRIVER_I2C "i2c_actuator"
 #define CAMX_ACTUATOR_DEV_NAME "cam-actuator-driver"
 
