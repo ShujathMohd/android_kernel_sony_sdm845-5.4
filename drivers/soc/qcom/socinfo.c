@@ -1357,6 +1357,12 @@ uint32_t socinfo_get_id(void)
 }
 EXPORT_SYMBOL(socinfo_get_id);
 
+uint32_t socinfo_get_version(void)
+{
+	return socinfo ? le32_to_cpu(socinfo->ver) : 0;
+}
+EXPORT_SYMBOL(socinfo_get_version);
+
 const char *socinfo_get_id_string(void)
 {
 	uint32_t id = socinfo_get_id();
