@@ -601,6 +601,14 @@ source "drivers/misc/cxl/Kconfig"
 source "drivers/misc/ocxl/Kconfig"
 source "drivers/misc/cardreader/Kconfig"
 source "drivers/misc/habanalabs/Kconfig"
+
+config SONY_CAMERA
+	tristate "Sony camera"
+	default n
+	help
+	  Sony camera userspace interface used by the stock Tama camera HAL.
+	  It sits on the Spectra CCI driver.
+
 source "drivers/misc/carillon/Kconfig"
 
 endmenu

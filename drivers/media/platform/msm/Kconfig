@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-only
 
-source "drivers/media/platform/msm/synx/Kconfig"
-source "drivers/media/platform/msm/cvp/Kconfig"
-source "drivers/media/platform/msm/npu/Kconfig"
+menuconfig SPECTRA_CAMERA
+	bool "Qualcomm Technologies, Inc. Spectra camera (stock 4.9 stack)"
+	depends on ARCH_QCOM && VIDEO_V4L2 && I2C
+	help
+	  Enable the stock Spectra camera stack used by Tama
+	  (drivers/media/platform/msm/camera). Prefer this over
+	  techpack/camera for Sony camera HAL compatibility.
