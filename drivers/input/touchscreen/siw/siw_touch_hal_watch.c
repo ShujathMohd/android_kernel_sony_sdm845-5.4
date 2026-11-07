@@ -1971,6 +1971,7 @@ static int ext_watch_fontdata_read(struct device *dev,
 	u32 font_size = 0;
 	int font_idx = 0;
 	loff_t fsize;
+	loff_t pos = 0;
 	int rd_size;
 	int ret = 0;
 
@@ -2034,7 +2035,7 @@ static int ext_watch_fontdata_read(struct device *dev,
 		goto out;
 	}
 
-	rd_size = kernel_read(filp, 0, (char *)buf, (unsigned long)fsize);
+	rd_size = kernel_read(filp, (char *)buf, (size_t)fsize, &pos);
 	if (rd_size != (int)fsize) {
 		t_watch_err(dev, "font_preload: failed to read[%d], %d\n",
 			(int)fsize, rd_size);
