@@ -343,10 +343,6 @@
 		gpio = <&pmi8998_gpios 12 0>;
  	};
 
-	qcom,wdt@17980000 {
-		qcom,bark-time = <12000>;
-	};
-
 	/delete-node/ qcom,qbt1000;
 
 	fpc1145 {
