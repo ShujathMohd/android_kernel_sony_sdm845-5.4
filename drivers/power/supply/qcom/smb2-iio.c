@@ -276,6 +276,27 @@ int smb2_iio_get_prop(struct smb_charger *chg, int channel, int *val)
 #define FAKE_CAPACITY_HYSTERISIS	1
 #endif
 
+static bool smb2_iio_is_usb_prop(int channel)
+{
+	switch (channel) {
+	case PSY_IIO_MOISTURE_DETECTED:
+	case PSY_IIO_PD_CURRENT_MAX:
+	case PSY_IIO_TYPEC_POWER_ROLE:
+	case PSY_IIO_TYPEC_SRC_RP:
+	case PSY_IIO_PD_ACTIVE:
+	case PSY_IIO_PD_IN_HARD_RESET:
+	case PSY_IIO_PD_USB_SUSPEND_SUPPORTED:
+	case PSY_IIO_CTM_CURRENT_MAX:
+	case PSY_IIO_PR_SWAP:
+	case PSY_IIO_PD_VOLTAGE_MAX:
+	case PSY_IIO_PD_VOLTAGE_MIN:
+	case PSY_IIO_SDP_CURRENT_MAX:
+		return true;
+	default:
+		return false;
+	}
+}
+
 int smb2_iio_set_prop(struct smb_charger *chg, int channel, int val)
 {
 	int rc = 0;
@@ -283,11 +304,11 @@ int smb2_iio_set_prop(struct smb_charger *chg, int channel, int val)
 #if defined(CONFIG_SOMC_CHARGER_EXTENSION)
 	union power_supply_propval pval = {0, };
 
-	if (!chg->typec_present &&
+	if (smb2_iio_is_usb_prop(channel) && !chg->typec_present &&
 		channel != PSY_IIO_TYPEC_POWER_ROLE) {
 		pr_warn("set_prop is inhibited because typec is not present\n");
 #else
-	if (!chg->typec_present) {
+	if (smb2_iio_is_usb_prop(channel) && !chg->typec_present) {
 #endif
 		switch (channel) {
 		case PSY_IIO_MOISTURE_DETECTED:
