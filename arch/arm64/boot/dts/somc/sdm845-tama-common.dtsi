@@ -123,7 +123,7 @@
 	};
 
 	pinctrl@03400000 {
-		disabled-pins = <0 1 2 3 81 82 83 84>;
+		gpio-reserved-ranges = <0 4>, <81 4>;
 	};
 
 	cam_vana_front_verg: cam_vana_front_verg {
