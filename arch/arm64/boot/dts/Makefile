@@ -35,3 +35,7 @@ subdir-y += ti
 subdir-y += xilinx
 subdir-y += zte
 endif
+
+ifeq ($(CONFIG_ARCH_SONY_TAMA),y)
+subdir-y += somc
+endif
