@@ -53,8 +53,9 @@
 				"mem_iface_clk", "gmu_clk";
 
 		interconnects = <&mem_noc MASTER_GRAPHICS_3D
-				&mc_virt SLAVE_EBI1>;
-		interconnect-names = "gpu_icc_path";
+				&mc_virt SLAVE_EBI1>,
+			<&osm_l3 MASTER_OSM_L3_APPS &osm_l3 SLAVE_OSM_L3_GPU>;
+		interconnect-names = "gpu_icc_path", "l3_path";
 
 		qcom,bus-table-ddr =
 				<MHZ_TO_KBPS(0, 4)>,    /* index=0  */
