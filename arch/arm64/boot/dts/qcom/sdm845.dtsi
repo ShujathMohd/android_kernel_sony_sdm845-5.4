@@ -1596,7 +1596,7 @@
 		reset-gpios = <&tlmm 150 GPIO_ACTIVE_LOW>;
 
 		resets = <&clock_gcc GCC_UFS_PHY_BCR>;
-		reset-names = "core_reset";
+		reset-names = "rst";
 
 		status = "disabled";
 
