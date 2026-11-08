@@ -258,8 +258,14 @@ clk_rcg2_recalc_rate(struct clk_hw *hw, unsigned long parent_rate)
 	src &= CFG_SRC_SEL_MASK;
 	src >>= CFG_SRC_SEL_SHIFT;
 
+	/*
+	 * A rate set while the RCG is off is only cached in current_freq and
+	 * programmed on enable, so report it even if the bootloader left the
+	 * RCG on a non-CXO source.
+	 */
 	if (rcg->enable_safe_config && (!clk_hw_is_prepared(hw)
-				|| !clk_hw_is_enabled(hw)) && !src) {
+				|| !clk_hw_is_enabled(hw)) &&
+				(!src || rcg->current_freq)) {
 		if (!rcg->current_freq)
 			rcg->current_freq = cxo_f.freq;
 		return rcg->current_freq;
