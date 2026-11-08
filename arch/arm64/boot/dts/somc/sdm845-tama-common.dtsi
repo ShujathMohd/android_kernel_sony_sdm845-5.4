@@ -3133,4 +3133,5 @@
 
 &sdhc_2 {
 	cd-gpios = <&tlmm 126 GPIO_ACTIVE_HIGH>;
+	max-frequency = <80000000>;
 };
