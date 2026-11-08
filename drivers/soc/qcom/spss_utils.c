@@ -866,8 +866,8 @@ static int spss_parse_dt(struct device_node *node)
 	ret = of_property_read_u32(node, "qcom,spss-emul-type-reg-addr",
 			     &spss_emul_type_reg_addr);
 	if (ret < 0) {
-		pr_err("can't get spss-emulation-type-reg addr\n");
-		return -EINVAL;
+		pr_debug("no spss-emulation-type-reg addr\n");
+		goto skip_emul_type;
 	}
 
 	spss_emul_type_reg = ioremap_nocache(spss_emul_type_reg_addr,
@@ -891,6 +891,7 @@ static int spss_parse_dt(struct device_node *node)
 	}
 	iounmap(spss_emul_type_reg);
 
+skip_emul_type:
 	if (!is_cmac_and_iar_feature_supported) {
 		pr_info("legacy SPSS not support cmac & iar feature.\n");
 		goto out;
