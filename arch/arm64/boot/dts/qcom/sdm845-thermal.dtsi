@@ -703,6 +703,7 @@
 		thermal-sensors = <&tsens0 0>;
 		wake-capable-sensor;
 		tracks-low;
+		disable-thermal-zone;
 		trips {
 			aoss0_trip: aoss0-trip {
 				temperature = <5000>;
@@ -761,6 +762,7 @@
 		thermal-sensors = <&tsens0 1>;
 		wake-capable-sensor;
 		tracks-low;
+		disable-thermal-zone;
 		trips {
 			cpu0_trip: cpu0-trip {
 				temperature = <5000>;
@@ -819,6 +821,7 @@
 		thermal-sensors = <&tsens0 2>;
 		wake-capable-sensor;
 		tracks-low;
+		disable-thermal-zone;
 		trips {
 			cpu1_trip: cpu1-trip {
 				temperature = <5000>;
@@ -877,6 +880,7 @@
 		thermal-sensors = <&tsens0 3>;
 		wake-capable-sensor;
 		tracks-low;
+		disable-thermal-zone;
 		trips {
 			cpu2_trip: cpu2-trip {
 				temperature = <5000>;
@@ -935,6 +939,7 @@
 		thermal-sensors = <&tsens0 4>;
 		wake-capable-sensor;
 		tracks-low;
+		disable-thermal-zone;
 		trips {
 			cpu3_trip: cpu3-trip {
 				temperature = <5000>;
@@ -993,6 +998,7 @@
 		thermal-sensors = <&tsens0 5>;
 		wake-capable-sensor;
 		tracks-low;
+		disable-thermal-zone;
 		trips {
 			l3_0_trip: l3-0-trip {
 				temperature = <5000>;
@@ -1051,6 +1057,7 @@
 		thermal-sensors = <&tsens0 6>;
 		wake-capable-sensor;
 		tracks-low;
+		disable-thermal-zone;
 		trips {
 			l3_1_trip: l3-1-trip {
 				temperature = <5000>;
@@ -1109,6 +1116,7 @@
 		thermal-sensors = <&tsens0 7>;
 		wake-capable-sensor;
 		tracks-low;
+		disable-thermal-zone;
 		trips {
 			cpug0_trip: cpug0-trip {
 				temperature = <5000>;
@@ -1167,6 +1175,7 @@
 		thermal-sensors = <&tsens0 8>;
 		wake-capable-sensor;
 		tracks-low;
+		disable-thermal-zone;
 		trips {
 			cpug1_trip: cpug1-trip {
 				temperature = <5000>;
@@ -1225,6 +1234,7 @@
 		thermal-sensors = <&tsens0 9>;
 		wake-capable-sensor;
 		tracks-low;
+		disable-thermal-zone;
 		trips {
 			cpug2_trip: cpug2-trip {
 				temperature = <5000>;
@@ -1283,6 +1293,7 @@
 		thermal-sensors = <&tsens0 10>;
 		wake-capable-sensor;
 		tracks-low;
+		disable-thermal-zone;
 		trips {
 			cpug3_trip: cpug3-trip {
 				temperature = <5000>;
@@ -1341,6 +1352,7 @@
 		thermal-sensors = <&tsens0 11>;
 		wake-capable-sensor;
 		tracks-low;
+		disable-thermal-zone;
 		trips {
 			gpu0_trip_l: gpu0-trip {
 				temperature = <5000>;
@@ -1399,6 +1411,7 @@
 		thermal-sensors = <&tsens0 12>;
 		wake-capable-sensor;
 		tracks-low;
+		disable-thermal-zone;
 		trips {
 			gpu1_trip_l: gpu1-trip_l {
 				temperature = <5000>;
@@ -1457,6 +1470,7 @@
 		thermal-sensors = <&tsens1 0>;
 		wake-capable-sensor;
 		tracks-low;
+		disable-thermal-zone;
 		trips {
 			aoss1_trip: aoss1-trip {
 				temperature = <5000>;
@@ -1515,6 +1529,7 @@
 		thermal-sensors = <&tsens1 1>;
 		wake-capable-sensor;
 		tracks-low;
+		disable-thermal-zone;
 		trips {
 			dsp_trip: dsp-trip {
 				temperature = <5000>;
@@ -1573,6 +1588,7 @@
 		thermal-sensors = <&tsens1 2>;
 		wake-capable-sensor;
 		tracks-low;
+		disable-thermal-zone;
 		trips {
 			ddr_trip: ddr-trip {
 				temperature = <5000>;
@@ -1631,6 +1647,7 @@
 		thermal-sensors = <&tsens1 3>;
 		wake-capable-sensor;
 		tracks-low;
+		disable-thermal-zone;
 		trips {
 			wlan_trip: wlan-trip {
 				temperature = <5000>;
@@ -1689,6 +1706,7 @@
 		thermal-sensors = <&tsens1 4>;
 		wake-capable-sensor;
 		tracks-low;
+		disable-thermal-zone;
 		trips {
 			hvx_trip: hvx-trip {
 				temperature = <5000>;
@@ -1747,6 +1765,7 @@
 		thermal-sensors = <&tsens1 5>;
 		wake-capable-sensor;
 		tracks-low;
+		disable-thermal-zone;
 		trips {
 			camera_trip: camera-trip {
 				temperature = <5000>;
@@ -1805,6 +1824,7 @@
 		thermal-sensors = <&tsens1 6>;
 		wake-capable-sensor;
 		tracks-low;
+		disable-thermal-zone;
 		trips {
 			mmss_trip: mmss-trip {
 				temperature = <5000>;
@@ -1863,6 +1883,7 @@
 		thermal-sensors = <&tsens1 7>;
 		wake-capable-sensor;
 		tracks-low;
+		disable-thermal-zone;
 		trips {
 			mdm_trip: mdm-trip {
 				temperature = <5000>;
