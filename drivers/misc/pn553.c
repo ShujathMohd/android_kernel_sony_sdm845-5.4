@@ -302,7 +302,7 @@ static void p61_get_access_state(struct pn544_dev *pn544_dev, p61_access_state_t
 
 static int signal_handler(p61_access_state_t state, long nfc_pid)
 {
-    struct siginfo sinfo;
+    struct kernel_siginfo sinfo;
     pid_t pid;
     struct task_struct *task;
     int sigret = 0, ret = 0;
@@ -314,7 +314,7 @@ static int signal_handler(p61_access_state_t state, long nfc_pid)
     }
     else
     {
-        memset(&sinfo, 0, sizeof(struct siginfo));
+        memset(&sinfo, 0, sizeof(sinfo));
         sinfo.si_signo = SIG_NFC;
         sinfo.si_code = SI_QUEUE;
         sinfo.si_int = state;
