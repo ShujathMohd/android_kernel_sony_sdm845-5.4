@@ -1193,16 +1193,7 @@ static ssize_t prd_kernel_write(struct file *file,
 				const char *buf, size_t count,
 			    loff_t *pos)
 {
-	mm_segment_t old_fs;
-	ssize_t res;
-
-	old_fs = get_fs();
-	set_fs(get_ds());
-	/* The cast to a user pointer is valid due to the set_fs() */
-	res = vfs_write(file, (__force const char __user *)buf, count, pos);
-	set_fs(old_fs);
-
-	return res;
+	return kernel_write(file, buf, count, pos);
 }
 
 static int __prd_boot_mode_is_err(struct device *dev, int boot_mode)
@@ -1802,11 +1793,11 @@ static int prd_do_write_file(struct siw_hal_prd_data *prd,
 	}
 
 	if (write_time == TIME_INFO_WRITE) {
-		struct timespec my_time;
+		struct timespec64 my_time;
 		struct tm my_date;
 
-		my_time = current_kernel_time();
-		time_to_tm(my_time.tv_sec,
+		ktime_get_real_ts64(&my_time);
+		time64_to_tm(my_time.tv_sec,
 				sys_tz.tz_minuteswest * 60 * (-1),
 				&my_date);
 		snprintf(time_string, 64,

@@ -7,6 +7,7 @@
 #include <linux/types.h>
 #include <linux/err.h>
 #include <linux/sched.h>
+#include <linux/sched/signal.h>
 #include <linux/delay.h>
 #include <linux/device.h>
 #include <linux/list.h>
@@ -16,7 +17,7 @@
 #include <linux/mutex.h>
 #include <linux/debugfs.h>
 #include <linux/scatterlist.h>
-#include <asm/uaccess.h>
+#include <linux/uaccess.h>
 
 #include "siw_touch_mon.h"
 
