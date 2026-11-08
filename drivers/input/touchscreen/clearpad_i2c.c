@@ -150,7 +150,7 @@ static int clearpad_i2c_write_block(struct device *dev, u16 addr, const u8 *buf,
 	u8 *txbuf;
 	int rc = 0;
 
-	txbuf = devm_kzalloc(dev, len + 1, GFP_KERNEL);
+	txbuf = kzalloc(len + 1, GFP_KERNEL);
 	if (!txbuf)
 		return -ENOMEM;
 
@@ -165,13 +165,14 @@ static int clearpad_i2c_write_block(struct device *dev, u16 addr, const u8 *buf,
 			goto exit;
 	}
 
-	rc = i2c_master_send(to_i2c_client(dev), txbuf, sizeof(txbuf));
+	rc = i2c_master_send(to_i2c_client(dev), txbuf, len + 1);
 	if (rc < 0)
 		dev_err(dev, "%s: rc = %d\n", __func__, rc);
 	else
 		rc -= 1;
 exit:
 	mutex_unlock(&this->page_mutex);
+	kfree(txbuf);
 	return rc;
 }
 
