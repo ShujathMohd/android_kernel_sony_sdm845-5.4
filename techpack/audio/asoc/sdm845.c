@@ -3820,10 +3820,10 @@ static bool msm_usbc_swap_gnd_mic(struct snd_soc_component *component, bool acti
 	}
 
 	pdata->usbc_en2_gpio = of_get_named_gpio(card->dev->of_node,
-				    "qcom,usbc-analog-en2-gpio", 0);
+				    "qcom,usbc-analog-gpio-en2", 0);
 	if (!gpio_is_valid(pdata->usbc_en2_gpio)) {
 		dev_err(card->dev, "%s, property %s not in node %s",
-			__func__, "qcom,usbc-analog-en2-gpio",
+			__func__, "qcom,usbc-analog-gpio-en2",
 			card->dev->of_node->full_name);
 		return false;
 	}
@@ -6943,10 +6943,10 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 			__func__, ret);
 	} else {
 		pdata->hph_en1_gpio_p = of_parse_phandle(pdev->dev.of_node,
-							"qcom,hph-en1-gpio", 0);
+							"qcom,hph-gpio-en1", 0);
 		if (!pdata->hph_en1_gpio_p) {
 			dev_dbg(&pdev->dev, "property %s not detected in node %s",
-				"qcom,hph-en1-gpio",
+				"qcom,hph-gpio-en1",
 				pdev->dev.of_node->full_name);
 		}
 
