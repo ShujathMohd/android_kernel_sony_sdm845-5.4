@@ -4,40 +4,41 @@
  * Copyright (c) 2021-2022, 2025, Pavel Dubrova <pashadubrova@gmail.com>
  */
 
-/ {
-	reserved-memory {
-		#address-cells = <2>;
-		#size-cells = <2>;
+/*
+ * The bootloader only merges root properties from the dtbo, not root
+ * child nodes, so reserved-memory has to be reached through labels.
+ * /delete-node/ does not survive dtbo compilation either: move the CAF
+ * camera pool by overriding its reg, it would overlap qseecom otherwise.
+ */
+&reserved_memory {
+	#address-cells = <2>;
+	#size-cells = <2>;
 
-		debug_region: debug_region@ffb00000 {
-			compatible = "removed-dma-pool", "qcom,debug_memory";
-			no-map;
-			reg = <0 0xffb00000 0 0x100000>;
-			label = "debug_mem";
-		};
-
-		ramoops: ramoops@ffc00000 {
-			compatible = "removed-dma-pool", "ramoops";
-			no-map;
-			reg = <0 0xffc00000 0 0x00100000>;
-			record-size = <0x10000>;
-			console-size = <0x60000>;
-			ftrace-size = <0x10000>;
-			pmsg-size = <0x20000>;
-			ecc-size = <16>;
-		};
-
-		qseecom_mem: qseecom_region@8ab00000 {
-			reg = <0 0x8ab00000 0 0x1900000>;
-		};
-
-		/delete-node/ camera_region@8bf00000;
-		pil_camera_mem: camera_region@97c00000 {
-			compatible = "removed-dma-pool";
-			no-map;
-			reg = <0 0x97c00000 0 0x500000>;
-		};
+	debug_region: debug_region@ffb00000 {
+		compatible = "removed-dma-pool", "qcom,debug_memory";
+		no-map;
+		reg = <0 0xffb00000 0 0x100000>;
+		label = "debug_mem";
 	};
+
+	ramoops: ramoops@ffc00000 {
+		compatible = "removed-dma-pool", "ramoops";
+		no-map;
+		reg = <0 0xffc00000 0 0x00100000>;
+		record-size = <0x10000>;
+		console-size = <0x60000>;
+		ftrace-size = <0x10000>;
+		pmsg-size = <0x20000>;
+		ecc-size = <16>;
+	};
+};
+
+&qseecom_mem {
+	reg = <0 0x8ab00000 0 0x1900000>;
+};
+
+&pil_camera_mem {
+	reg = <0 0x97c00000 0 0x500000>;
 };
 
 &soc {
