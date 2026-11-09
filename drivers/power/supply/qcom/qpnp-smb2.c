@@ -3191,6 +3191,284 @@ static ssize_t smb2_somc_param_store(struct device *dev,
 	return count;
 }
 
+/*
+ * Stock 4.9 exposed charging_enabled / smart_charging_* / lrc_* as
+ * power_supply properties under /sys/class/power_supply/battery/. CAF 5.4
+ * moved them to IIO only, which broke init.rc, ueventd, and Lineage
+ * IChargingControl (same role as sm8350's /sys/class/battchg_ext/).
+ * Re-create the stock battery sysfs names on top of the existing smblib
+ * helpers so userspace keeps the 4.9 ABI.
+ */
+static struct smb_charger *smb2_batt_attr_chg(struct device *dev)
+{
+	return power_supply_get_drvdata(to_power_supply(dev));
+}
+
+static ssize_t charging_enabled_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct smb_charger *chg = smb2_batt_attr_chg(dev);
+	int val, rc;
+
+	rc = smblib_get_prop_charging_enabled(chg, &val);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", val);
+}
+
+static ssize_t charging_enabled_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct smb_charger *chg = smb2_batt_attr_chg(dev);
+	unsigned long val;
+	int rc;
+
+	rc = kstrtoul(buf, 10, &val);
+	if (rc < 0)
+		return rc;
+
+	rc = smblib_set_prop_charging_enabled(chg, val);
+	if (rc < 0)
+		return rc;
+
+	return count;
+}
+static DEVICE_ATTR_RW(charging_enabled);
+
+static ssize_t smart_charging_activation_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct smb_charger *chg = smb2_batt_attr_chg(dev);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", chg->smart_charge_enabled);
+}
+
+static ssize_t smart_charging_activation_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct smb_charger *chg = smb2_batt_attr_chg(dev);
+	unsigned long val;
+	int rc;
+
+	rc = kstrtoul(buf, 10, &val);
+	if (rc < 0)
+		return rc;
+
+	if (val) {
+		pr_debug("Smart Charging was activated.\n");
+		chg->smart_charge_enabled = true;
+	}
+
+	return count;
+}
+static DEVICE_ATTR_RW(smart_charging_activation);
+
+static ssize_t smart_charging_interruption_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct smb_charger *chg = smb2_batt_attr_chg(dev);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", chg->smart_charge_suspended);
+}
+
+static ssize_t smart_charging_interruption_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct smb_charger *chg = smb2_batt_attr_chg(dev);
+	unsigned long val;
+	int rc;
+
+	rc = kstrtoul(buf, 10, &val);
+	if (rc < 0)
+		return rc;
+
+	if (chg->smart_charge_enabled) {
+		chg->smart_charge_suspended = !!val;
+		rc = smblib_somc_smart_set_suspend(chg);
+		if (rc < 0)
+			return rc;
+		power_supply_changed(chg->batt_psy);
+	}
+
+	return count;
+}
+static DEVICE_ATTR_RW(smart_charging_interruption);
+
+static ssize_t smart_charging_status_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct smb_charger *chg = smb2_batt_attr_chg(dev);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", chg->smart_charge_suspended);
+}
+static DEVICE_ATTR_RO(smart_charging_status);
+
+static ssize_t lrc_enable_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct smb_charger *chg = smb2_batt_attr_chg(dev);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", chg->lrc_enabled);
+}
+
+static ssize_t lrc_enable_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct smb_charger *chg = smb2_batt_attr_chg(dev);
+	unsigned long val;
+	int rc;
+
+	rc = kstrtoul(buf, 10, &val);
+	if (rc < 0)
+		return rc;
+
+	chg->lrc_enabled = val;
+	smblib_somc_lrc_check(chg);
+	return count;
+}
+static DEVICE_ATTR_RW(lrc_enable);
+
+static ssize_t lrc_socmax_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct smb_charger *chg = smb2_batt_attr_chg(dev);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", chg->lrc_socmax);
+}
+
+static ssize_t lrc_socmax_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct smb_charger *chg = smb2_batt_attr_chg(dev);
+	unsigned long val;
+	int rc;
+
+	rc = kstrtoul(buf, 10, &val);
+	if (rc < 0)
+		return rc;
+
+	chg->lrc_socmax = val;
+	return count;
+}
+static DEVICE_ATTR_RW(lrc_socmax);
+
+static ssize_t lrc_socmin_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct smb_charger *chg = smb2_batt_attr_chg(dev);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", chg->lrc_socmin);
+}
+
+static ssize_t lrc_socmin_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct smb_charger *chg = smb2_batt_attr_chg(dev);
+	unsigned long val;
+	int rc;
+
+	rc = kstrtoul(buf, 10, &val);
+	if (rc < 0)
+		return rc;
+
+	chg->lrc_socmin = val;
+	return count;
+}
+static DEVICE_ATTR_RW(lrc_socmin);
+
+static ssize_t system_temp_level_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct smb_charger *chg = smb2_batt_attr_chg(dev);
+	union power_supply_propval pval = {0, };
+	int rc;
+
+	rc = smblib_get_prop_system_temp_level(chg, &pval);
+	if (rc < 0)
+		return rc;
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", pval.intval);
+}
+
+static ssize_t system_temp_level_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct smb_charger *chg = smb2_batt_attr_chg(dev);
+	union power_supply_propval pval = {0, };
+	unsigned long val;
+	int rc;
+
+	rc = kstrtoul(buf, 10, &val);
+	if (rc < 0)
+		return rc;
+
+	pval.intval = val;
+	rc = smblib_set_prop_system_temp_level(chg, &pval);
+	if (rc < 0)
+		return rc;
+
+	return count;
+}
+static DEVICE_ATTR_RW(system_temp_level);
+
+static ssize_t running_status_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct smb_charger *chg = smb2_batt_attr_chg(dev);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", chg->running_status);
+}
+
+static ssize_t running_status_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct smb_charger *chg = smb2_batt_attr_chg(dev);
+	unsigned long val;
+	int rc;
+
+	rc = kstrtoul(buf, 10, &val);
+	if (rc < 0)
+		return rc;
+
+	chg->running_status = val;
+	return count;
+}
+static DEVICE_ATTR_RW(running_status);
+
+static struct attribute *smb2_batt_somc_attrs[] = {
+	&dev_attr_charging_enabled.attr,
+	&dev_attr_smart_charging_activation.attr,
+	&dev_attr_smart_charging_interruption.attr,
+	&dev_attr_smart_charging_status.attr,
+	&dev_attr_lrc_enable.attr,
+	&dev_attr_lrc_socmax.attr,
+	&dev_attr_lrc_socmin.attr,
+	&dev_attr_system_temp_level.attr,
+	&dev_attr_running_status.attr,
+	NULL,
+};
+
+static const struct attribute_group smb2_batt_somc_attr_group = {
+	.attrs = smb2_batt_somc_attrs,
+};
+
+static int smb2_somc_create_batt_sysfs(struct smb_charger *chg)
+{
+	if (!chg->batt_psy)
+		return -ENODEV;
+
+	return sysfs_create_group(&chg->batt_psy->dev.kobj,
+				  &smb2_batt_somc_attr_group);
+}
+
+static void smb2_somc_remove_batt_sysfs(struct smb_charger *chg)
+{
+	if (chg->batt_psy)
+		sysfs_remove_group(&chg->batt_psy->dev.kobj,
+				   &smb2_batt_somc_attr_group);
+}
+
 static int smb2_somc_create_sysfs_entries(struct device *dev)
 {
 	int i;
@@ -3481,6 +3759,12 @@ static int smb2_probe(struct platform_device *pdev)
 	smb2_create_debugfs(chip);
 
 #if defined(CONFIG_SOMC_CHARGER_EXTENSION)
+	rc = smb2_somc_create_batt_sysfs(chg);
+	if (rc < 0) {
+		pr_err("Couldn't create battery sysfs entries rc=%d\n", rc);
+		goto cleanup;
+	}
+
 	rc = smb2_somc_create_sysfs_entries(chg->dev);
 	if (rc < 0) {
 		pr_err("Couldn't create sysfs entries rc=%d\n", rc);
@@ -3553,6 +3837,7 @@ static int smb2_remove(struct platform_device *pdev)
 
 #if defined(CONFIG_SOMC_CHARGER_EXTENSION)
 	smb2_somc_remove_sysfs_entries(chg->dev);
+	smb2_somc_remove_batt_sysfs(chg);
 #endif
 
 	power_supply_unregister(chg->batt_psy);
