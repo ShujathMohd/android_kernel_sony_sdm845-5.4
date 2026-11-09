@@ -3742,7 +3742,13 @@ static int fastrpc_init_attach_process(struct fastrpc_file *fl,
 	remote_arg_t ra[1];
 	struct fastrpc_ioctl_invoke_async ioctl;
 
-	if (fl->dev_minor == MINOR_NUM_DEV) {
+	/*
+	 * GuestOS/static PD attach is privileged; 5.4 CAF requires the
+	 * secure device node. Stock SDM845 cdsprpcd opens the non-secure
+	 * node for CDSP attach (4.9 allowed this) — keep that path.
+	 * [shujath: allow CDSP on MINOR_NUM_DEV to match stock 4.9]
+	 */
+	if (fl->dev_minor == MINOR_NUM_DEV && fl->cid != CDSP_DOMAIN_ID) {
 		err = -ECONNREFUSED;
 		ADSPRPC_ERR(
 			"untrusted app trying to attach to privileged DSP PD\n");
