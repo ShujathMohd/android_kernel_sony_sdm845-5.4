@@ -171,6 +171,62 @@ static int validate_ioctl_arg(unsigned int cmd, union ion_ioctl_arg *arg)
 	return 0;
 }
 
+#ifdef CONFIG_ION_LEGACY
+/* Heap ids of msm-4.9/4.19 ion (msm_ion.h enum ion_heap_ids) -> msm-5.4 ids */
+static const struct {
+	u8 old_id;
+	u8 new_id;
+} ion_legacy_heap_ids[] = {
+	{ 8, 9 },	/* CP_MM */
+	{ 9, 10 },	/* SECURE */
+	{ 10, 11 },	/* SECURE_DISPLAY */
+	{ 13, 14 },	/* SPSS */
+	{ 14, 15 },	/* SECURE_CARVEOUT */
+	{ 19, 1 },	/* QSECOM_TA */
+	{ 20, 2 },	/* CAMERA */
+	{ 22, 4 },	/* ADSP */
+	{ 25, 25 },	/* SYSTEM */
+	{ 27, 7 },	/* QSECOM */
+	{ 28, 8 },	/* AUDIO */
+};
+
+static unsigned int ion_registered_heap_mask(void)
+{
+	struct ion_device *dev = internal_dev;
+	struct ion_heap *heap;
+	unsigned int mask = 0;
+
+	down_read(&dev->lock);
+	plist_for_each_entry(heap, &dev->heaps, node)
+		if (heap->id < 32)
+			mask |= BIT(heap->id);
+	up_read(&dev->lock);
+
+	return mask;
+}
+
+/*
+ * Old blobs pass old heap ids. Translate the ids of heaps that do not
+ * exist here; with @all every id is treated as an old one, which is the
+ * case for the pre-4.12 ALLOC ioctl.
+ */
+static unsigned int ion_legacy_heap_mask(unsigned int mask, bool all)
+{
+	unsigned int keep = all ? 0 : mask & ion_registered_heap_mask();
+	unsigned int out = keep;
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(ion_legacy_heap_ids); i++) {
+		unsigned int old = BIT(ion_legacy_heap_ids[i].old_id);
+
+		if ((mask & old) && !(keep & old))
+			out |= BIT(ion_legacy_heap_ids[i].new_id);
+	}
+
+	return out ? out : mask;
+}
+#endif
+
 static unsigned int ion_ioctl_dir(unsigned int cmd)
 {
 	switch (cmd) {
@@ -214,10 +270,13 @@ static long ion_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 	switch (cmd) {
 	case ION_IOC_ALLOC:
 	{
+		unsigned int heap_id_mask = data.allocation.heap_id_mask;
 		int fd;
 
-		fd = ion_alloc_fd(data.allocation.len,
-				  data.allocation.heap_id_mask,
+#ifdef CONFIG_ION_LEGACY
+		heap_id_mask = ion_legacy_heap_mask(heap_id_mask, false);
+#endif
+		fd = ion_alloc_fd(data.allocation.len, heap_id_mask,
 				  data.allocation.flags);
 		if (fd < 0)
 			return fd;
@@ -238,7 +297,8 @@ static long ion_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		int fd;
 
 		fd = ion_alloc_fd(data.old_allocation.len,
-				  data.old_allocation.heap_id_mask,
+				  ion_legacy_heap_mask(data.old_allocation.heap_id_mask,
+						       true),
 				  data.old_allocation.flags);
 		if (fd < 0)
 			return fd;
