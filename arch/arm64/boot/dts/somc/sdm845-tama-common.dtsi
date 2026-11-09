@@ -266,9 +266,13 @@
 		status = "okay";
 	};
 
-	/* UART: QUP6 */
+	/* UART: QUP6 (BT Cherokee). Keep SE clocks voted across baud
+	 * switch — autosuspend mid-TCSETS2 races the SoC's immediate
+	 * 3.2Mbps hop after HCI FC48 and yields "invalid proto byte".
+	 */
 	qcom,qup_uart@898000 {
 		clock-frequency = <4000000>;
+		qcom,auto-suspend-disable;
 		status = "okay";
 	};
 
