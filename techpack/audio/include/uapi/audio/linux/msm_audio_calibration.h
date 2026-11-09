@@ -126,7 +126,14 @@ enum {
 #define TOPOLOGY_SPECIFIC_CHANNEL_INFO
 #define MSM_SPKR_PROT_SPV3
 #define MSM_SPKR_PROT_SPV4
-#define MSM_CMA_MEM_ALLOC
+/*
+ * UM 5.4 / GKI libacdbloader sends AUDIO_ALLOCATE_CALIBRATION with
+ * sizeof(audio_cal_basic) == 32 (no cma_mem). Keeping MSM_CMA_MEM_ALLOC
+ * here makes the kernel reject those ioctls (min size 36) and ACDB never
+ * initializes. Match the GKI userspace layout; kernel cal_block still has
+ * its own cma_mem and defaults it to false.
+ */
+/* #define MSM_CMA_MEM_ALLOC */
 
 enum {
 	VERSION_0_0,
