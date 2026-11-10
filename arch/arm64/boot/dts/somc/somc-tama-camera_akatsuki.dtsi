@@ -9,6 +9,7 @@
 		rgltr-min-voltage = <2700000>;
 		rgltr-max-voltage = <2700000>;
 		rgltr-load-current = <106500>;
+		status = "disabled";
 	};
 
 	eeprom_rear: qcom,eeprom@0 {
@@ -25,7 +26,7 @@
 		gpio-req-tbl-num = <0 1>;
 		gpio-req-tbl-flags = <1 0>;
 		gpio-req-tbl-label = "CAMIF_MCLK0", "CAMIF_RESET0";
-		status = "ok";
+		status = "disabled";
 	};
 
 	qcom,cam-sensor@0 {
@@ -56,7 +57,7 @@
 		clock-names = "cam_clk";
 		clock-cntl-level = "turbo";
 		clock-rates = <8000000>;
-		status = "ok";
+		status = "disabled";
 	};
 
 	actuator1: actuator@1 {
@@ -69,6 +70,7 @@
 		rgltr-min-voltage = <2700000>;
 		rgltr-max-voltage = <2700000>;
 		rgltr-load-current = <105000>;
+		status = "disabled";
 	};
 
 	eeprom_front: qcom,eeprom@1 {
@@ -85,7 +87,7 @@
 		gpio-req-tbl-num = <0 1>;
 		gpio-req-tbl-flags = <1 0>;
 		gpio-req-tbl-label = "CAMIF_MCLK1", "CAMIF_RESET1";
-		status = "ok";
+		status = "disabled";
 	};
 
 	qcom,cam-sensor@1 {
@@ -119,6 +121,6 @@
 		clock-names = "cam_clk";
 		clock-cntl-level = "turbo";
 		clock-rates = <8000000>;
-		status = "ok";
+		status = "disabled";
 	};
 };
