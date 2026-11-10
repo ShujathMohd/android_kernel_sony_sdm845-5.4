@@ -40,6 +40,9 @@
 		qcom,allowed-clock-rates = <100000000 200000000 320000000
 			380000000 444000000 533000000>;
 
+		/* Video Firmware ELF image name (PIL subsystem "venus") */
+		vidc,firmware-name = "venus";
+
 		/* Buse Interconnects */
 		interconnect-names = "venus-cnoc", "venus-ddr", "venus-arm9-ddr", "venus-llcc";
 		interconnects =
