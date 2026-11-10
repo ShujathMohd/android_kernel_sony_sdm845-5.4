@@ -67,7 +67,11 @@ int cam_cpas_util_reg_update(struct cam_hw_info *cpas_hw,
 static int cam_cpas_util_vote_bus_client_level(
 	struct cam_cpas_bus_client *bus_client, unsigned int level)
 {
-	if (!bus_client->valid || (bus_client->dyn_vote == true)) {
+	/* msm-bus optional until QCOM_BUS_SCALING is enabled on 5.4 */
+	if (!bus_client->valid)
+		return 0;
+
+	if (bus_client->dyn_vote == true) {
 		CAM_ERR(CAM_CPAS, "Invalid params %d %d", bus_client->valid,
 			bus_client->dyn_vote);
 		return -EINVAL;
@@ -105,10 +109,8 @@ static int cam_cpas_util_vote_bus_client_bw(
 	CAM_DBG(CAM_CPAS, "cam_min_camnoc_ib_bw = %d, min_camnoc_ib_bw=%llu",
 		cam_min_camnoc_ib_bw, min_camnoc_ib_bw);
 
-	if (!bus_client->valid) {
-		CAM_ERR(CAM_CPAS, "bus client not valid");
-		return -EINVAL;
-	}
+	if (!bus_client->valid)
+		return 0;
 
 	if ((bus_client->num_usecases != 2) ||
 		(bus_client->num_paths != 1) ||
@@ -170,8 +172,17 @@ static int cam_cpas_util_register_bus_client(
 	pdata = msm_bus_pdata_from_node(soc_info->pdev,
 		dev_node);
 	if (!pdata) {
-		CAM_ERR(CAM_CPAS, "failed get_pdata");
-		return -EINVAL;
+		/*
+		 * Spectra still speaks qcom,msm-bus,* (stock/4.19). On 5.4
+		 * Tama, CONFIG_QCOM_BUS_SCALING is off until msm_bus is API-
+		 * clean, so pdata stubs return NULL. Skip voting rather than
+		 * failing CPAS probe; DT already has the stock msm-bus props.
+		 */
+		CAM_WARN(CAM_CPAS,
+			"msm-bus pdata unavailable; skipping bus client for %s",
+			dev_node->name ? dev_node->name : "cpas");
+		bus_client->valid = false;
+		return 0;
 	}
 
 	if ((pdata->num_usecases == 0) ||
@@ -225,7 +236,7 @@ static int cam_cpas_util_unregister_bus_client(
 	struct cam_cpas_bus_client *bus_client)
 {
 	if (!bus_client->valid)
-		return -EINVAL;
+		return 0;
 
 	if (bus_client->dyn_vote)
 		cam_cpas_util_vote_bus_client_bw(bus_client, 0, 0, false);
@@ -716,10 +727,8 @@ static int cam_cpas_util_apply_client_ahb_vote(struct cam_hw_info *cpas_hw,
 	enum cam_vote_level highest_level;
 	int i, rc = 0;
 
-	if (!ahb_bus_client->valid) {
-		CAM_ERR(CAM_CPAS, "AHB Bus client not valid");
-		return -EINVAL;
-	}
+	if (!ahb_bus_client->valid)
+		return 0;
 
 	if (ahb_vote->type == CAM_VOTE_DYNAMIC) {
 		rc = cam_cpas_util_get_ahb_level(cpas_hw, cpas_client->data.dev,
