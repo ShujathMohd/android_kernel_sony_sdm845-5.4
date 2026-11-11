@@ -2761,7 +2761,13 @@ exit:
 	put_inst(inst);
 }
 
-void handle_cmd_response(enum hal_command_response cmd, void *data)
+/*
+ * Clang CFI with non-canonical jump tables still trips on this HFI
+ * callback (enum vs u32 history + msm_vidc_callback store). Keep the
+ * u32 signature and skip CFI on the indirect target so Venus bring-up
+ * cannot panic the SoC.
+ */
+void __nocfi handle_cmd_response(u32 cmd, void *data)
 {
 	dprintk(VIDC_DBG, "Command response = %d\n", cmd);
 	switch (cmd) {
