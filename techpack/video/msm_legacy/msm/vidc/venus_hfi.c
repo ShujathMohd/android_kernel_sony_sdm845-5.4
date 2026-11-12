@@ -3079,13 +3079,25 @@ static int __check_core_registered(struct hal_device_data core,
 	return -EINVAL;
 }
 
+/*
+ * Stock 4.9 has the same enum/u32 callback split but no Clang CFI.
+ * With CFI the check is on the *caller* of the indirect call, so mark
+ * the invoke path __nocfi (target __nocfi alone does not help).
+ */
+static void __nocfi venus_invoke_callback(struct venus_hfi_device *device,
+		u32 cmd, void *data)
+{
+	if (device && device->callback)
+		device->callback(cmd, data);
+}
+
 static void __process_fatal_error(
 		struct venus_hfi_device *device)
 {
 	struct msm_vidc_cb_cmd_done cmd_done = {0};
 
 	cmd_done.device_id = device->device_id;
-	device->callback(HAL_SYS_ERROR, &cmd_done);
+	venus_invoke_callback(device, HAL_SYS_ERROR, &cmd_done);
 }
 
 static int __prepare_pc(struct venus_hfi_device *device)
@@ -3626,7 +3638,7 @@ err_no_work:
 		}
 		dprintk(VIDC_DBG, "Processing response %d of %d, type %d\n",
 			(i + 1), num_responses, r->response_type);
-		device->callback(r->response_type, &r->response);
+		venus_invoke_callback(device, r->response_type, &r->response);
 	}
 
 	/* We need re-enable the irq which was disabled in ISR handler */
