@@ -504,41 +504,34 @@ static struct msm_vidc_ctrl msm_venc_ctrls[] = {
 		.qmenu = hevc_profile,
 	},
 	{
-		/* Kona OMX S_CTRL uses the standard CID (not VIDC-prefixed). */
+		/* Kona OMX S_CTRL uses the standard CID (not VIDC-prefixed).
+		 * Must be MENU — v4l2_ctrl_new_std rejects these IDs as INTEGER.
+		 */
 		.id = V4L2_CID_MPEG_VIDEO_HEVC_PROFILE,
 		.name = "HEVC Profile (std)",
 		.type = V4L2_CTRL_TYPE_MENU,
 		.minimum = V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN,
-		.maximum = V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN_STILL_PICTURE,
+		.maximum = V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN_10,
 		.default_value = V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN,
-		.menu_skip_mask =  ~(
-		(1 << V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN) |
-		(1 << V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN_STILL_PICTURE) |
-		(1 << V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN_10)
-		),
-		.qmenu = hevc_profile,
+		.menu_skip_mask = 0,
 	},
 	{
 		.id = V4L2_CID_MPEG_VIDEO_HEVC_LEVEL,
 		.name = "HEVC Level (std)",
-		.type = V4L2_CTRL_TYPE_INTEGER,
+		.type = V4L2_CTRL_TYPE_MENU,
 		.minimum = V4L2_MPEG_VIDEO_HEVC_LEVEL_1,
 		.maximum = V4L2_MPEG_VIDEO_HEVC_LEVEL_6_2,
 		.default_value = V4L2_MPEG_VIDEO_HEVC_LEVEL_5_1,
-		.step = 1,
 		.menu_skip_mask = 0,
-		.qmenu = NULL,
 	},
 	{
 		.id = V4L2_CID_MPEG_VIDEO_HEVC_TIER,
 		.name = "HEVC Tier (std)",
-		.type = V4L2_CTRL_TYPE_INTEGER,
+		.type = V4L2_CTRL_TYPE_MENU,
 		.minimum = V4L2_MPEG_VIDEO_HEVC_TIER_MAIN,
 		.maximum = V4L2_MPEG_VIDEO_HEVC_TIER_HIGH,
 		.default_value = V4L2_MPEG_VIDEO_HEVC_TIER_HIGH,
-		.step = 1,
 		.menu_skip_mask = 0,
-		.qmenu = NULL,
 	},
 	{
 		.id = V4L2_CID_MPEG_VIDC_VIDEO_HEVC_TIER_LEVEL,
