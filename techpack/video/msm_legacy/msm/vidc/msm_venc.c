@@ -1678,6 +1678,7 @@ int msm_venc_s_ctrl(struct msm_vidc_inst *inst, struct v4l2_ctrl *ctrl)
 		bitrate.layer_id = MSM_VIDC_ALL_LAYER_ID;
 		pdata = &bitrate;
 		inst->clk_data.bitrate = ctrl->val;
+		inst->prop.bitrate = ctrl->val;
 		break;
 	}
 	case V4L2_CID_MPEG_VIDEO_BITRATE_PEAK:
@@ -3038,11 +3039,71 @@ int msm_venc_s_fmt(struct msm_vidc_inst *inst, struct v4l2_format *f)
 			goto exit;
 		}
 
+		/*
+		 * Kona OMX sets OUTPUT before CAPTURE. INPUT FRAME_SIZE was
+		 * deferred until the session opened with the real codec.
+		 */
+		if (inst->prop.width[OUTPUT_PORT] &&
+		    inst->prop.height[OUTPUT_PORT]) {
+			struct hal_frame_rate frame_rate;
+
+			frame_sz.buffer_type = HAL_BUFFER_INPUT;
+			frame_sz.width = inst->prop.width[OUTPUT_PORT];
+			frame_sz.height = inst->prop.height[OUTPUT_PORT];
+			dprintk(VIDC_DBG,
+				"OUTPUT port (deferred) width = %d, height = %d\n",
+				frame_sz.width, frame_sz.height);
+			rc = call_hfi_op(hdev, session_set_property,
+				(void *)inst->session, HAL_PARAM_FRAME_SIZE,
+				&frame_sz);
+			if (rc) {
+				dprintk(VIDC_ERR,
+					"Failed to set framesize for Output port\n");
+				goto exit;
+			}
+
+			if (inst->prop.fps) {
+				frame_rate.frame_rate = inst->prop.fps << 16;
+				frame_rate.buffer_type = HAL_BUFFER_OUTPUT;
+				rc = call_hfi_op(hdev, session_set_property,
+					(void *)inst->session,
+					HAL_CONFIG_FRAME_RATE, &frame_rate);
+				if (rc) {
+					dprintk(VIDC_WARN,
+						"Failed to set frame rate %d\n",
+						rc);
+					rc = 0;
+				}
+			}
+		}
+
 		rc = msm_comm_try_get_bufreqs(inst);
 		if (rc) {
 			dprintk(VIDC_ERR,
 				"Failed to get buffer requirements: %d\n", rc);
 			return rc;
+		}
+
+		if (inst->prop.width[OUTPUT_PORT] &&
+		    inst->prop.height[OUTPUT_PORT] &&
+		    inst->fmts[OUTPUT_PORT].fourcc) {
+			struct msm_vidc_format_constraint *out_fmt_c;
+
+			msm_comm_set_color_format(inst, HAL_BUFFER_INPUT,
+				inst->fmts[OUTPUT_PORT].fourcc);
+			out_fmt_c = msm_comm_get_pixel_fmt_constraints(
+				enc_pix_format_constraints,
+				ARRAY_SIZE(enc_pix_format_constraints),
+				inst->fmts[OUTPUT_PORT].fourcc);
+			if (out_fmt_c) {
+				rc = msm_comm_set_color_format_constraints(inst,
+					HAL_BUFFER_INPUT, out_fmt_c);
+				if (rc) {
+					dprintk(VIDC_ERR,
+						"Set constraint for deferred OUTPUT failed\n");
+					goto exit;
+				}
+			}
 		}
 
 		/*
@@ -3104,55 +3165,65 @@ int msm_venc_s_fmt(struct msm_vidc_inst *inst, struct v4l2_format *f)
 	} else if (f->type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE) {
 		struct hal_frame_size frame_sz;
 		struct hal_frame_rate frame_rate;
+		bool session_open = inst->state >= MSM_VIDC_OPEN_DONE;
 
 		/*
-		 * Kona OMX opens OUTPUT (input YUV) before CAPTURE. Open the
-		 * HFI session here too so HAL_PARAM_FRAME_SIZE is valid.
+		 * Do not open the HFI session on OUTPUT. Default CAPTURE
+		 * fourcc is H264; Kona OMX sets OUTPUT before CAPTURE, so
+		 * opening here would lock an H264 encode session and a later
+		 * HEVC CAPTURE s_fmt cannot re-init (Venus FW assert). Store
+		 * geometry now; CAPTURE s_fmt opens with the real codec and
+		 * programs INPUT FRAME_SIZE. If CAPTURE already opened
+		 * (CAPTURE-first clients), apply HFI props here as before.
 		 */
-		rc = msm_comm_try_state(inst, MSM_VIDC_OPEN_DONE);
-		if (rc) {
-			dprintk(VIDC_ERR, "Failed to open instance\n");
-			goto exit;
+		if (session_open) {
+			rc = msm_venc_apply_seq_header_mode(inst);
+			if (rc)
+				goto exit;
 		}
-
-		rc = msm_venc_apply_seq_header_mode(inst);
-		if (rc)
-			goto exit;
 
 		inst->prop.width[OUTPUT_PORT] = f->fmt.pix_mp.width;
 		inst->prop.height[OUTPUT_PORT] = f->fmt.pix_mp.height;
-		rc = msm_vidc_check_session_supported(inst);
-		if (rc) {
-			dprintk(VIDC_ERR,
-				"%s: session not supported\n", __func__);
-			goto exit;
-		}
 
-		frame_sz.buffer_type = HAL_BUFFER_INPUT;
-		frame_sz.width = inst->prop.width[OUTPUT_PORT];
-		frame_sz.height = inst->prop.height[OUTPUT_PORT];
-		dprintk(VIDC_DBG, "OUTPUT port width = %d, height = %d\n",
-				frame_sz.width, frame_sz.height);
-		rc = call_hfi_op(hdev, session_set_property, (void *)
-			inst->session, HAL_PARAM_FRAME_SIZE, &frame_sz);
-		if (rc) {
-			dprintk(VIDC_ERR,
-				"Failed to set framesize for Output port\n");
-			goto exit;
-		}
-
-		/* Apply fps stored from FRAME_RATE ctrl before OPEN. */
-		if (inst->prop.fps) {
-			frame_rate.frame_rate = inst->prop.fps << 16;
-			frame_rate.buffer_type = HAL_BUFFER_OUTPUT;
-			rc = call_hfi_op(hdev, session_set_property,
-				(void *)inst->session, HAL_CONFIG_FRAME_RATE,
-				&frame_rate);
+		if (session_open) {
+			rc = msm_vidc_check_session_supported(inst);
 			if (rc) {
-				dprintk(VIDC_WARN,
-					"Failed to set frame rate %d\n", rc);
-				rc = 0;
+				dprintk(VIDC_ERR,
+					"%s: session not supported\n", __func__);
+				goto exit;
 			}
+
+			frame_sz.buffer_type = HAL_BUFFER_INPUT;
+			frame_sz.width = inst->prop.width[OUTPUT_PORT];
+			frame_sz.height = inst->prop.height[OUTPUT_PORT];
+			dprintk(VIDC_DBG, "OUTPUT port width = %d, height = %d\n",
+					frame_sz.width, frame_sz.height);
+			rc = call_hfi_op(hdev, session_set_property, (void *)
+				inst->session, HAL_PARAM_FRAME_SIZE, &frame_sz);
+			if (rc) {
+				dprintk(VIDC_ERR,
+					"Failed to set framesize for Output port\n");
+				goto exit;
+			}
+
+			if (inst->prop.fps) {
+				frame_rate.frame_rate = inst->prop.fps << 16;
+				frame_rate.buffer_type = HAL_BUFFER_OUTPUT;
+				rc = call_hfi_op(hdev, session_set_property,
+					(void *)inst->session,
+					HAL_CONFIG_FRAME_RATE, &frame_rate);
+				if (rc) {
+					dprintk(VIDC_WARN,
+						"Failed to set frame rate %d\n",
+						rc);
+					rc = 0;
+				}
+			}
+		} else {
+			dprintk(VIDC_DBG,
+				"OUTPUT port width = %d, height = %d (defer HFI until CAPTURE open)\n",
+				inst->prop.width[OUTPUT_PORT],
+				inst->prop.height[OUTPUT_PORT]);
 		}
 
 		fmt = msm_comm_get_pixel_fmt_fourcc(venc_formats,
@@ -3173,11 +3244,14 @@ int msm_venc_s_fmt(struct msm_vidc_inst *inst, struct v4l2_format *f)
 			inst->fmts[fmt->type].get_frame_size(0,
 			f->fmt.pix_mp.height, f->fmt.pix_mp.width);
 
-		rc = msm_comm_try_get_bufreqs(inst);
-		if (rc) {
-			dprintk(VIDC_ERR,
-				"Failed to get buffer requirements: %d\n", rc);
-			return rc;
+		if (session_open) {
+			rc = msm_comm_try_get_bufreqs(inst);
+			if (rc) {
+				dprintk(VIDC_ERR,
+					"Failed to get buffer requirements: %d\n",
+					rc);
+				return rc;
+			}
 		}
 
 		/*
@@ -3202,27 +3276,31 @@ int msm_venc_s_fmt(struct msm_vidc_inst *inst, struct v4l2_format *f)
 				f->fmt.pix_mp.plane_fmt[i].sizeimage;
 		}
 
-		msm_comm_set_color_format(inst, HAL_BUFFER_INPUT, fmt->fourcc);
+		if (session_open) {
+			msm_comm_set_color_format(inst, HAL_BUFFER_INPUT,
+						  fmt->fourcc);
 
-		fmt_constraint =
-		msm_comm_get_pixel_fmt_constraints(enc_pix_format_constraints,
-			ARRAY_SIZE(enc_pix_format_constraints),
-			f->fmt.pix_mp.pixelformat);
-
-		if (!fmt_constraint) {
-			dprintk(VIDC_INFO,
-				"Format constraint not required for %d on OUTPUT port\n",
+			fmt_constraint =
+			msm_comm_get_pixel_fmt_constraints(
+				enc_pix_format_constraints,
+				ARRAY_SIZE(enc_pix_format_constraints),
 				f->fmt.pix_mp.pixelformat);
-		} else {
-			rc = msm_comm_set_color_format_constraints(inst,
-				HAL_BUFFER_INPUT,
-				fmt_constraint);
-			if (rc) {
-				dprintk(VIDC_ERR,
-					"Set constraint for %d failed on CAPTURE port\n",
+
+			if (!fmt_constraint) {
+				dprintk(VIDC_INFO,
+					"Format constraint not required for %d on OUTPUT port\n",
 					f->fmt.pix_mp.pixelformat);
-				rc = -EINVAL;
-				goto exit;
+			} else {
+				rc = msm_comm_set_color_format_constraints(inst,
+					HAL_BUFFER_INPUT,
+					fmt_constraint);
+				if (rc) {
+					dprintk(VIDC_ERR,
+						"Set constraint for %d failed on CAPTURE port\n",
+						f->fmt.pix_mp.pixelformat);
+					rc = -EINVAL;
+					goto exit;
+				}
 			}
 		}
 

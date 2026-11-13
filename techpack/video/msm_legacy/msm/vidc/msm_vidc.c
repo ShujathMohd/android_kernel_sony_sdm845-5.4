@@ -207,13 +207,18 @@ int msm_vidc_query_ctrl(void *instance, struct v4l2_queryctrl *ctrl)
 		for (i = 0; i < prof_lev_supp->profile_count; i++) {
 			v4l2_prof_value = msm_comm_hal_to_v4l2(ctrl->id,
 				prof_lev_supp->profile_level[i].profile);
-			if (v4l2_prof_value == -EINVAL) {
-				dprintk(VIDC_WARN, "Invalid profile");
-				rc = -EINVAL;
+			if (v4l2_prof_value < 0) {
+				dprintk(VIDC_WARN,
+					"Invalid profile %#x for ctrl %#x\n",
+					prof_lev_supp->profile_level[i].profile,
+					ctrl->id);
+				continue;
 			}
 			profile_mask |= (1 << v4l2_prof_value);
 		}
 		ctrl->flags = profile_mask;
+		if (!profile_mask)
+			rc = -EINVAL;
 		break;
 	}
 	case V4L2_CID_MPEG_VIDEO_H264_LEVEL:
@@ -229,9 +234,18 @@ int msm_vidc_query_ctrl(void *instance, struct v4l2_queryctrl *ctrl)
 			if (max_level < prof_lev->level)
 				max_level = prof_lev->level;
 		}
+		/*
+		 * PROFILE_LEVEL_SUPPORTED stores raw HFI levels for HEVC
+		 * (no tier nibble). Map as high-tier HAL so std HEVC_LEVEL
+		 * QUERYCTRL succeeds for Kona OMX.
+		 */
+		if (ctrl->id == V4L2_CID_MPEG_VIDEO_HEVC_LEVEL &&
+		    max_level && !(max_level & 0xf0000000))
+			max_level |= 0x20000000;
 		ctrl->maximum = msm_comm_hal_to_v4l2(ctrl->id, max_level);
 		if (ctrl->maximum == -EINVAL) {
-			dprintk(VIDC_WARN, "Invalid max level");
+			dprintk(VIDC_WARN, "Invalid max level %#x for ctrl %#x\n",
+				max_level, ctrl->id);
 			rc = -EINVAL;
 		}
 		break;
