@@ -187,6 +187,29 @@ static struct msm_vidc_ctrl msm_venc_ctrls[] = {
 		.qmenu = NULL,
 	},
 	{
+		/* Kona OMX set_nP_frames() uses standard GOP_SIZE, not NUM_P */
+		.id = V4L2_CID_MPEG_VIDEO_GOP_SIZE,
+		.name = "GOP Size (P frames)",
+		.type = V4L2_CTRL_TYPE_INTEGER,
+		.minimum = 0,
+		.maximum = INT_MAX,
+		.default_value = 2*DEFAULT_FRAME_RATE-1,
+		.step = 1,
+		.menu_skip_mask = 0,
+		.qmenu = NULL,
+	},
+	{
+		.id = V4L2_CID_MPEG_VIDEO_B_FRAMES,
+		.name = "B frames",
+		.type = V4L2_CTRL_TYPE_INTEGER,
+		.minimum = 0,
+		.maximum = MAX_NUM_B_FRAMES,
+		.default_value = 0,
+		.step = 1,
+		.menu_skip_mask = 0,
+		.qmenu = NULL,
+	},
+	{
 		.id = V4L2_CID_MPEG_VIDC_VIDEO_I_FRAME_QP,
 		.name = "I Frame Quantization",
 		.type = V4L2_CTRL_TYPE_INTEGER,
@@ -1417,18 +1440,37 @@ int msm_venc_s_ctrl(struct msm_vidc_inst *inst, struct v4l2_ctrl *ctrl)
 		break;
 	case V4L2_CID_MPEG_VIDC_VIDEO_NUM_B_FRAMES:
 	case V4L2_CID_MPEG_VIDC_VIDEO_NUM_P_FRAMES:
+	case V4L2_CID_MPEG_VIDEO_GOP_SIZE:
+	case V4L2_CID_MPEG_VIDEO_B_FRAMES:
 	{
 		int num_p, num_b;
+		struct v4l2_ctrl *peer;
 
-		temp_ctrl = TRY_GET_CTRL(V4L2_CID_MPEG_VIDC_VIDEO_NUM_B_FRAMES);
-		num_b = temp_ctrl->val;
+		/*
+		 * Legacy NUM_P/NUM_B and standard GOP_SIZE/B_FRAMES both map
+		 * to HAL_CONFIG_VENC_INTRA_PERIOD. Kona OMX uses the latter.
+		 */
+		peer = v4l2_ctrl_find(&inst->ctrl_handler,
+				V4L2_CID_MPEG_VIDC_VIDEO_NUM_B_FRAMES);
+		num_b = peer ? peer->val : 0;
+		peer = v4l2_ctrl_find(&inst->ctrl_handler,
+				V4L2_CID_MPEG_VIDEO_B_FRAMES);
+		if (peer)
+			num_b = peer->val;
 
-		temp_ctrl = TRY_GET_CTRL(V4L2_CID_MPEG_VIDC_VIDEO_NUM_P_FRAMES);
-		num_p = temp_ctrl->val;
+		peer = v4l2_ctrl_find(&inst->ctrl_handler,
+				V4L2_CID_MPEG_VIDC_VIDEO_NUM_P_FRAMES);
+		num_p = peer ? peer->val : 0;
+		peer = v4l2_ctrl_find(&inst->ctrl_handler,
+				V4L2_CID_MPEG_VIDEO_GOP_SIZE);
+		if (peer)
+			num_p = peer->val;
 
-		if (ctrl->id == V4L2_CID_MPEG_VIDC_VIDEO_NUM_P_FRAMES)
+		if (ctrl->id == V4L2_CID_MPEG_VIDC_VIDEO_NUM_P_FRAMES ||
+		    ctrl->id == V4L2_CID_MPEG_VIDEO_GOP_SIZE)
 			num_p = ctrl->val;
-		else if (ctrl->id == V4L2_CID_MPEG_VIDC_VIDEO_NUM_B_FRAMES)
+		else if (ctrl->id == V4L2_CID_MPEG_VIDC_VIDEO_NUM_B_FRAMES ||
+			 ctrl->id == V4L2_CID_MPEG_VIDEO_B_FRAMES)
 			num_b = ctrl->val;
 
 		if ((num_b < inst->capability.bframe.min) ||
