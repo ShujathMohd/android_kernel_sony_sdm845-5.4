@@ -544,6 +544,12 @@ static int cam_ife_hw_mgr_acquire_res_ife_out_rdi(
 	struct cam_hw_intf                       *hw_intf;
 	uint32_t  i, vfe_out_res_id, vfe_in_res_id;
 
+	if (!ife_src_res || !ife_src_res->hw_res[0]) {
+		CAM_ERR(CAM_ISP,
+			"IFE SRC missing hw_res for RDI out (incomplete CSID acquire)");
+		return -EINVAL;
+	}
+
 	/* take left resource */
 	vfe_in_res_id = ife_src_res->hw_res[0]->res_id;
 
@@ -847,6 +853,14 @@ static int cam_ife_hw_mgr_acquire_res_ife_src(
 
 		}
 
+		if (!ife_src_res->hw_res[0]) {
+			CAM_ERR(CAM_ISP,
+				"IFE SRC acquire produced no hw_res (csid res_id=%d)",
+				csid_res->res_id);
+			rc = -EINVAL;
+			goto err;
+		}
+
 		/* It should be one to one mapping between
 		 * csid resource and ife source resource
 		 */
@@ -886,6 +900,7 @@ static int cam_ife_mgr_acquire_cid_res(
 	}
 	cam_ife_hw_mgr_put_res(&ife_ctx->res_list_ife_cid, &cid_res);
 
+	memset(&csid_acquire, 0, sizeof(csid_acquire));
 	csid_acquire.res_type = CAM_ISP_RESOURCE_CID;
 	csid_acquire.in_port = in_port;
 	csid_acquire.res_id =  csid_path;
@@ -894,17 +909,46 @@ static int cam_ife_mgr_acquire_cid_res(
 		if (!ife_hw_mgr->csid_devices[i])
 			continue;
 
+		/*
+		 * CSID lite (no_pix=0) cannot host IPP. Prefer full CSIDs
+		 * when the path needs pixel processing, otherwise CID lands
+		 * on lite and IPP reserve fails with a silent -EINVAL.
+		 */
+		if (csid_path == CAM_IFE_PIX_PATH_RES_IPP &&
+		    !ife_hw_mgr->ife_csid_dev_caps[i].no_pix) {
+			CAM_ERR(CAM_ISP,
+				"CSID:%d skip IPP CID (lite no_pix=%u)",
+				i, ife_hw_mgr->ife_csid_dev_caps[i].no_pix);
+			continue;
+		}
+
 		hw_intf = ife_hw_mgr->csid_devices[i];
 		rc = hw_intf->hw_ops.reserve(hw_intf->hw_priv, &csid_acquire,
 			sizeof(csid_acquire));
-		if (rc)
+		if (rc) {
+			CAM_ERR(CAM_ISP,
+				"CSID:%d CID reserve path=%d phy=0x%x failed rc=%d",
+				i, csid_path, in_port->res_type, rc);
 			continue;
-		else
+		} else {
 			break;
+		}
 	}
 
 	if (i == CAM_IFE_CSID_HW_NUM_MAX || !csid_acquire.node_res) {
-		CAM_ERR(CAM_ISP, "Can not acquire ife csid rdi resource");
+		CAM_ERR(CAM_ISP,
+			"Cannot acquire CSID CID path=%d phy=0x%x fmt=%d vc=%d dt=%d lanes=%d/%d",
+			csid_path, in_port->res_type, in_port->format,
+			in_port->vc, in_port->dt, in_port->lane_type,
+			in_port->lane_num);
+		/*
+		 * If every CSID was skipped (e.g. IPP+lite filter) and
+		 * reserve() never ran, rc is still 0 from get_res() —
+		 * that let acquire continue and NULL-deref in ife_out.
+		 */
+		rc = -EINVAL;
+		list_del_init(&cid_res->list);
+		cam_ife_hw_mgr_put_res(&ife_ctx->free_res_list, &cid_res);
 		goto err;
 	}
 
@@ -981,6 +1025,7 @@ static int cam_ife_hw_mgr_acquire_res_ife_csid_ipp(
 	}
 	cam_ife_hw_mgr_put_res(&ife_ctx->res_list_ife_csid, &csid_res);
 
+	memset(&csid_acquire, 0, sizeof(csid_acquire));
 	csid_acquire.res_type = CAM_ISP_RESOURCE_PIX_PATH;
 	csid_acquire.res_id = CAM_IFE_PIX_PATH_RES_IPP;
 	csid_acquire.cid = cid_res_id;
@@ -4018,8 +4063,12 @@ int cam_ife_hw_mgr_init(struct cam_hw_mgr_intf *hw_mgr_intf, int *iommu_hdl)
 		}
 	}
 	if (j == 0) {
-		CAM_ERR(CAM_ISP, "no valid IFE HW");
-		return -EINVAL;
+		/*
+		 * VFE/CSID platform drivers may still be deferred waiting for
+		 * CPAS. Retry cam_isp probe once they bind.
+		 */
+		CAM_WARN(CAM_ISP, "no valid IFE HW yet, deferring");
+		return -EPROBE_DEFER;
 	}
 
 	/* fill csid hw intf information */
@@ -4029,8 +4078,23 @@ int cam_ife_hw_mgr_init(struct cam_hw_mgr_intf *hw_mgr_intf, int *iommu_hdl)
 			j++;
 	}
 	if (!j) {
-		CAM_ERR(CAM_ISP, "no valid IFE CSID HW");
-		return -EINVAL;
+		CAM_WARN(CAM_ISP, "no valid IFE CSID HW yet, deferring");
+		return -EPROBE_DEFER;
+	}
+
+	/*
+	 * Lite CSID/IFE (cell-index 2 on SDM845) can bind before full
+	 * CSID0/IFE0 finish their post-CPAS re-probe. hw_mgr_init used to
+	 * succeed with only lite in csid_devices[]/ife_devices[], so IPP
+	 * CID acquire later skipped every entry and failed with -EINVAL.
+	 * Require the primary full units before completing ISP probe.
+	 */
+	if (!g_ife_hw_mgr.ife_devices[0] || !g_ife_hw_mgr.csid_devices[0]) {
+		CAM_WARN(CAM_ISP,
+			"full IFE0/CSID0 not ready yet (ife0=%p csid0=%p), deferring",
+			g_ife_hw_mgr.ife_devices[0],
+			g_ife_hw_mgr.csid_devices[0]);
+		return -EPROBE_DEFER;
 	}
 
 	cam_ife_hw_mgr_sort_dev_with_caps(&g_ife_hw_mgr);

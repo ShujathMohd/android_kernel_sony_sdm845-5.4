@@ -638,6 +638,18 @@ static int cam_ife_csid_cid_reserve(struct cam_ife_csid_hw *csid_hw,
 
 	if (cid_reserv->in_port->res_type == CAM_ISP_IFE_IN_RES_PHY_3 &&
 		csid_hw->hw_intf->hw_idx != 2) {
+		CAM_DBG(CAM_ISP,
+			"CSID:%d rejects PHY_3 (lite-only)",
+			csid_hw->hw_intf->hw_idx);
+		rc = -EINVAL;
+		goto end;
+	}
+
+	/* Lite CSID has no IPP; do not take its CID for pixel paths. */
+	if (cid_reserv->res_id == CAM_IFE_PIX_PATH_RES_IPP &&
+	    !csid_hw->csid_info->csid_reg->cmn_reg->no_pix) {
+		CAM_ERR(CAM_ISP, "CSID:%d lite, skip IPP CID",
+			csid_hw->hw_intf->hw_idx);
 		rc = -EINVAL;
 		goto end;
 	}
@@ -811,12 +823,24 @@ static int cam_ife_csid_path_reserve(struct cam_ife_csid_hw *csid_hw,
 
 	switch (reserve->res_id) {
 	case CAM_IFE_PIX_PATH_RES_IPP:
+		if (!csid_hw->csid_info->csid_reg->cmn_reg->no_pix) {
+			CAM_ERR(CAM_ISP,
+				"CSID:%d has no IPP (lite), cannot reserve",
+				csid_hw->hw_intf->hw_idx);
+			rc = -EINVAL;
+			goto end;
+		}
 		if (csid_hw->ipp_res.res_state !=
 			CAM_ISP_RESOURCE_STATE_AVAILABLE) {
-			CAM_DBG(CAM_ISP,
-				"CSID:%d IPP resource not available %d",
+			CAM_ERR(CAM_ISP,
+				"CSID:%d IPP not available state=%d fmt=%d vc=%d dt=%d phy=0x%x sync=%d",
 				csid_hw->hw_intf->hw_idx,
-				csid_hw->ipp_res.res_state);
+				csid_hw->ipp_res.res_state,
+				reserve->in_port->format,
+				reserve->in_port->vc,
+				reserve->in_port->dt,
+				reserve->in_port->res_type,
+				reserve->sync_mode);
 			rc = -EINVAL;
 			goto end;
 		}
