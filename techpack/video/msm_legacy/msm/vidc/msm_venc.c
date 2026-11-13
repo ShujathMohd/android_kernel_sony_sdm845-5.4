@@ -1366,6 +1366,7 @@ int msm_venc_s_ctrl(struct msm_vidc_inst *inst, struct v4l2_ctrl *ctrl)
 	struct hal_nal_stream_format_select stream_format;
 	struct hal_heic_frame_quality frame_quality;
 	struct hal_heic_grid_enable grid_enable;
+	struct hal_frame_rate frame_rate;
 
 	if (!inst || !inst->core || !inst->core->device) {
 		dprintk(VIDC_ERR, "%s invalid parameters\n", __func__);
@@ -2300,6 +2301,22 @@ int msm_venc_s_ctrl(struct msm_vidc_inst *inst, struct v4l2_ctrl *ctrl)
 		dprintk(VIDC_DBG, "Set the control : %#x using ext ctrl\n",
 			ctrl->id);
 		break;
+	case V4L2_CID_MPEG_VIDC_VIDEO_FRAME_RATE:
+		/*
+		 * Kona OMX sets FRAME_RATE on INPUT port-def before OUTPUT
+		 * s_fmt (HFI OPEN). Accept and store now; push to firmware
+		 * once a session exists (also re-pushed from s_fmt).
+		 */
+		inst->prop.fps = ctrl->val >> 16;
+		if (!inst->prop.fps)
+			inst->prop.fps = DEFAULT_FPS;
+		if (inst->session) {
+			property_id = HAL_CONFIG_FRAME_RATE;
+			frame_rate.frame_rate = ctrl->val;
+			frame_rate.buffer_type = HAL_BUFFER_OUTPUT;
+			pdata = &frame_rate;
+		}
+		break;
 	default:
 		dprintk(VIDC_ERR, "Unsupported index: %x\n", ctrl->id);
 		rc = -ENOTSUPP;
@@ -2849,6 +2866,7 @@ int msm_venc_s_fmt(struct msm_vidc_inst *inst, struct v4l2_format *f)
 		}
 	} else if (f->type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE) {
 		struct hal_frame_size frame_sz;
+		struct hal_frame_rate frame_rate;
 
 		/*
 		 * Kona OMX opens OUTPUT (input YUV) before CAPTURE. Open the
@@ -2880,6 +2898,20 @@ int msm_venc_s_fmt(struct msm_vidc_inst *inst, struct v4l2_format *f)
 			dprintk(VIDC_ERR,
 				"Failed to set framesize for Output port\n");
 			goto exit;
+		}
+
+		/* Apply fps stored from FRAME_RATE ctrl before OPEN. */
+		if (inst->prop.fps) {
+			frame_rate.frame_rate = inst->prop.fps << 16;
+			frame_rate.buffer_type = HAL_BUFFER_OUTPUT;
+			rc = call_hfi_op(hdev, session_set_property,
+				(void *)inst->session, HAL_CONFIG_FRAME_RATE,
+				&frame_rate);
+			if (rc) {
+				dprintk(VIDC_WARN,
+					"Failed to set frame rate %d\n", rc);
+				rc = 0;
+			}
 		}
 
 		fmt = msm_comm_get_pixel_fmt_fourcc(venc_formats,
