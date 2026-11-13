@@ -116,6 +116,8 @@ static int32_t cam_csiphy_platform_probe(struct platform_device *pdev)
 	struct cam_cpas_register_params cpas_parms;
 	struct csiphy_device *new_csiphy_dev;
 	int32_t              rc = 0;
+	bool                 subdev_registered = false;
+	bool                 dt_parsed = false;
 
 	new_csiphy_dev = devm_kzalloc(&pdev->dev,
 		sizeof(struct csiphy_device), GFP_KERNEL);
@@ -142,6 +144,7 @@ static int32_t cam_csiphy_platform_probe(struct platform_device *pdev)
 		CAM_ERR(CAM_CSIPHY, "DT parsing failed: %d", rc);
 		goto csiphy_no_resource;
 	}
+	dt_parsed = true;
 
 	new_csiphy_dev->v4l2_dev_str.internal_ops =
 		&csiphy_subdev_intern_ops;
@@ -163,6 +166,7 @@ static int32_t cam_csiphy_platform_probe(struct platform_device *pdev)
 		CAM_ERR(CAM_CSIPHY, "cam_register_subdev Failed rc: %d", rc);
 		goto csiphy_no_resource;
 	}
+	subdev_registered = true;
 
 	platform_set_drvdata(pdev, &(new_csiphy_dev->v4l2_dev_str.sd));
 	v4l2_set_subdevdata(&(new_csiphy_dev->v4l2_dev_str.sd), new_csiphy_dev);
@@ -189,6 +193,8 @@ static int32_t cam_csiphy_platform_probe(struct platform_device *pdev)
 	rc = cam_cpas_register_client(&cpas_parms);
 	if (rc) {
 		CAM_ERR(CAM_CSIPHY, "CPAS registration failed rc: %d", rc);
+		if (rc == -ENODEV)
+			rc = -EPROBE_DEFER;
 		goto csiphy_no_resource;
 	}
 	CAM_DBG(CAM_CSIPHY, "CPAS registration successful handle=%d",
@@ -197,6 +203,16 @@ static int32_t cam_csiphy_platform_probe(struct platform_device *pdev)
 
 	return rc;
 csiphy_no_resource:
+	/*
+	 * Stock registers the V4L2/media entity before CPAS. If CPAS is not
+	 * up yet (or fails), freeing without unregister leaves a dangling
+	 * entity and the next CSIPHY probe hits list_add corruption → BUG
+	 * (oops=panic) during early boot / Sony logo.
+	 */
+	if (subdev_registered)
+		cam_unregister_subdev(&(new_csiphy_dev->v4l2_dev_str));
+	if (dt_parsed)
+		cam_csiphy_soc_release(new_csiphy_dev);
 	mutex_destroy(&new_csiphy_dev->mutex);
 	kfree(new_csiphy_dev->ctrl_reg);
 	devm_kfree(&pdev->dev, new_csiphy_dev);

@@ -1572,7 +1572,7 @@ static int sony_camera_power_ctrl(struct sony_camera_data *data,
 		case SONY_GPIO_RESET:
 			gpio_reset = sony_camera_get_gpio_pin(data,
 				SONY_CAMERA_GPIO_RESET);
-			if (gpio_reset->gpio <= 0) {
+			if (!gpio_reset || gpio_reset->gpio <= 0) {
 				rc = -EPERM;
 				break;
 			}
@@ -3122,8 +3122,13 @@ static int sony_camera_platform_probe(struct platform_device *p_dev)
 			__func__, __LINE__);
 		goto fail;
 	}
-	// CCI initialize
+	/* CCI must be up (CPAS-gated). Defer rather than NULL-deref in power_up. */
 	camera_data[id].cci_info.cci_subdev = cam_cci_get_subdev();
+	if (!camera_data[id].cci_info.cci_subdev) {
+		LOGE("%s cam_cci_get_subdev not ready, deferring\n", __func__);
+		rc = -EPROBE_DEFER;
+		goto fail;
+	}
 	// camera_data[id].cci_info.freq = ??;//
 	camera_data[id].cci_info.i2c_freq_mode = camera_info[id].modules[0].i2c_freq_mode;
 	camera_data[id].cci_info.sid = 0;

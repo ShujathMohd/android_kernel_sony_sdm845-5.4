@@ -228,6 +228,8 @@ static int cam_cci_platform_probe(struct platform_device *pdev)
 	struct cci_device *new_cci_dev;
 	struct cam_hw_soc_info *soc_info = NULL;
 	int rc = 0;
+	bool subdev_registered = false;
+	bool dt_parsed = false;
 
 	new_cci_dev = kzalloc(sizeof(struct cci_device),
 		GFP_KERNEL);
@@ -247,6 +249,7 @@ static int cam_cci_platform_probe(struct platform_device *pdev)
 		CAM_ERR(CAM_CCI, "Resource get Failed: %d", rc);
 		goto cci_no_resource;
 	}
+	dt_parsed = true;
 
 	new_cci_dev->v4l2_dev_str.internal_ops =
 		&cci_subdev_intern_ops;
@@ -267,6 +270,7 @@ static int cam_cci_platform_probe(struct platform_device *pdev)
 		CAM_ERR(CAM_CCI, "Fail with cam_register_subdev");
 		goto cci_no_resource;
 	}
+	subdev_registered = true;
 
 	platform_set_drvdata(pdev, &(new_cci_dev->v4l2_dev_str.sd));
 	v4l2_set_subdevdata(&new_cci_dev->v4l2_dev_str.sd, new_cci_dev);
@@ -287,6 +291,13 @@ static int cam_cci_platform_probe(struct platform_device *pdev)
 	rc = cam_cpas_register_client(&cpas_parms);
 	if (rc) {
 		CAM_ERR(CAM_CCI, "CPAS registration failed");
+		/*
+		 * CPAS binds late (titan_top_gdsc deferred). Permanent -ENODEV
+		 * left GPIOs held and g_cci_subdev dangling → EBUSY on retry
+		 * and sony_camera NULL-deref on v4l2_subdev_call.
+		 */
+		if (rc == -ENODEV)
+			rc = -EPROBE_DEFER;
 		goto cci_no_resource;
 	}
 	CAM_DBG(CAM_CCI, "CPAS registration successful handle=%d",
@@ -295,6 +306,12 @@ static int cam_cci_platform_probe(struct platform_device *pdev)
 
 	return rc;
 cci_no_resource:
+	if (subdev_registered) {
+		cam_unregister_subdev(&(new_cci_dev->v4l2_dev_str));
+		g_cci_subdev = NULL;
+	}
+	if (dt_parsed)
+		cam_cci_soc_remove(pdev, new_cci_dev);
 	kfree(new_cci_dev);
 	return rc;
 }
