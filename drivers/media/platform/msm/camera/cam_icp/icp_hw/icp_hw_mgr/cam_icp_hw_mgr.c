@@ -4196,10 +4196,21 @@ static int cam_icp_mgr_init_devs(struct device_node *of_node)
 		child_dev_intf = (struct cam_hw_intf *)platform_get_drvdata(
 			child_pdev);
 		if (!child_dev_intf) {
-			CAM_ERR(CAM_ICP, "no child device");
+			/*
+			 * IPE1 is optional on SDM845 (no CPAS_IPE1_BIT).
+			 * Required children (a5/ipe0/bps) must defer until
+			 * their probes finish after CPAS is up — do not
+			 * "continue" for them or a5_dev_intf stays NULL.
+			 */
 			of_node_put(child_node);
-			if (!icp_hw_mgr.ipe1_enable)
+			if (!icp_hw_mgr.ipe1_enable && name &&
+			    strstr(name, "ipe1")) {
+				CAM_DBG(CAM_ICP, "skip optional %s", name);
 				continue;
+			}
+			CAM_ERR(CAM_ICP,
+				"no child device yet for %s, deferring", name);
+			rc = -EPROBE_DEFER;
 			goto compat_hw_name_failed;
 		}
 		icp_hw_mgr.devices[child_dev_intf->hw_type]
@@ -4217,6 +4228,17 @@ static int cam_icp_mgr_init_devs(struct device_node *of_node)
 	if (icp_hw_mgr.ipe1_enable)
 		icp_hw_mgr.ipe1_dev_intf =
 			icp_hw_mgr.devices[CAM_ICP_DEV_IPE][1];
+
+	if (!icp_hw_mgr.a5_dev_intf ||
+	    (icp_hw_mgr.ipe0_enable && !icp_hw_mgr.ipe0_dev_intf) ||
+	    (icp_hw_mgr.bps_enable && !icp_hw_mgr.bps_dev_intf)) {
+		CAM_ERR(CAM_ICP,
+			"required ICP child missing a5=%pK ipe0=%pK bps=%pK",
+			icp_hw_mgr.a5_dev_intf, icp_hw_mgr.ipe0_dev_intf,
+			icp_hw_mgr.bps_dev_intf);
+		rc = -EPROBE_DEFER;
+		goto compat_hw_name_failed;
+	}
 
 	return 0;
 compat_hw_name_failed:
@@ -4335,8 +4357,10 @@ int cam_icp_hw_mgr_init(struct device_node *of_node, uint64_t *hw_mgr_hdl,
 	for (i = 0; i < CAM_ICP_CTX_MAX; i++)
 		mutex_init(&icp_hw_mgr.ctx_data[i].ctx_mutex);
 
-	cam_cpas_get_hw_info(&query.camera_family,
+	rc = cam_cpas_get_hw_info(&query.camera_family,
 		&query.camera_version, &query.cpas_version, &cam_caps);
+	if (rc)
+		return rc;
 	if (cam_caps & CPAS_IPE0_BIT)
 		icp_hw_mgr.ipe0_enable = true;
 	if (cam_caps & CPAS_IPE1_BIT)
