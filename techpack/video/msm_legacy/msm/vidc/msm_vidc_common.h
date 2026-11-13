@@ -201,6 +201,7 @@ u32 get_frame_size_nv12(int plane, u32 height, u32 width);
 u32 get_frame_size_nv12_512(int plane, u32 height, u32 width);
 u32 get_frame_size_nv12_ubwc(int plane, u32 height, u32 width);
 u32 get_frame_size_rgba(int plane, u32 height, u32 width);
+u32 get_frame_size_rgba_ubwc(int plane, u32 height, u32 width);
 u32 get_frame_size_nv21(int plane, u32 height, u32 width);
 u32 get_frame_size_tp10_ubwc(int plane, u32 height, u32 width);
 u32 get_frame_size_p010(int plane, u32 height, u32 width);
