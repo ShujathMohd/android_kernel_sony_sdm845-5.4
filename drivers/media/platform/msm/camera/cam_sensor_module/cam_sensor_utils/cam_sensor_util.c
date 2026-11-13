@@ -1220,6 +1220,12 @@ int cam_sensor_core_power_up(struct cam_sensor_power_ctrl_t *ctrl,
 		CAM_ERR(CAM_SENSOR, "Invalid ctrl handle");
 		return -EINVAL;
 	}
+	/* NULL soc_info → rgltr_delay[0] read faults at 0x1a8 */
+	if (!soc_info) {
+		CAM_ERR(CAM_SENSOR, "Invalid soc_info");
+		dump_stack();
+		return -EINVAL;
+	}
 
 	gpio_num_info = ctrl->gpio_num_info;
 	num_vreg = soc_info->num_rgltr;

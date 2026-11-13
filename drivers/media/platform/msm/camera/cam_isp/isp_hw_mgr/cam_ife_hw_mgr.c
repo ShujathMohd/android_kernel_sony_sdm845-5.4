@@ -10,6 +10,7 @@
  * GNU General Public License for more details.
  */
 
+#include <linux/kernel.h>
 #include <linux/slab.h>
 #include <linux/string.h>
 #include <linux/uaccess.h>
@@ -1481,6 +1482,23 @@ static int cam_ife_mgr_acquire_hw(void *hw_mgr_priv,
 	acquire_args->ctxt_to_hw_map = ife_ctx;
 	ife_ctx->ctx_in_use = 1;
 
+	/*
+	 * Dump acquired outs before put_ctx — put_ctx NULLs *ife_ctx
+	 * (ownership moves to used_ctx_list). Dumping after that was
+	 * the #101 NULL@0x1a8 panic in cam_ife_mgr_acquire_hw (campf
+	 * doFastConv / acquire_dev).
+	 */
+	for (i = 0; i < CAM_IFE_HW_OUT_RES_MAX; i++) {
+		if (ife_ctx->res_list_ife_out[i].res_type ==
+		    CAM_IFE_HW_MGR_RES_UNINIT)
+			continue;
+		CAM_ERR(CAM_ISP,
+			"acquire ctx=%d out[%d] res_id=0x%x hw0=%s",
+			ife_ctx->ctx_index, i,
+			ife_ctx->res_list_ife_out[i].res_id,
+			ife_ctx->res_list_ife_out[i].hw_res[0] ? "yes" : "no");
+	}
+
 	cam_ife_hw_mgr_put_ctx(&ife_hw_mgr->used_ctx_list, &ife_ctx);
 
 	CAM_DBG(CAM_ISP, "Exit...(success)");
@@ -2201,6 +2219,12 @@ static int cam_isp_blob_hfr_update(
 	int                                    num_ent, rc = 0;
 
 	ctx = prepare->ctxt_to_hw_map;
+	if (!ctx) {
+		CAM_ERR(CAM_ISP, "HFR update: null ctxt_to_hw_map");
+		dump_stack();
+		return -EPERM;
+	}
+
 	CAM_DBG(CAM_ISP, "num_ports= %d",
 		hfr_config->num_ports);
 
@@ -2227,6 +2251,21 @@ static int cam_isp_blob_hfr_update(
 			return -EINVAL;
 		}
 
+		hw_mgr_res = &ctx->res_list_ife_out[res_id_out];
+		/*
+		 * HAL may include HFR entries for ports not in this
+		 * acquire (e.g. unused stats). Stock hard-fails; for
+		 * bring-up skip so config can proceed and log which
+		 * ports were actually acquired.
+		 */
+		if (hw_mgr_res->res_type == CAM_IFE_HW_MGR_RES_UNINIT) {
+			CAM_WARN(CAM_ISP,
+				"HFR skip unacquired out idx=%u type=0x%x base=%u (acquired outs logged at acquire)",
+				res_id_out, port_hfr_config->resource_type,
+				blob_info->base_info->idx);
+			continue;
+		}
+
 		if ((kmd_buf_info->used_bytes
 			+ total_used_bytes) < kmd_buf_info->size) {
 			kmd_buf_remain_size = kmd_buf_info->size -
@@ -2243,7 +2282,6 @@ static int cam_isp_blob_hfr_update(
 		cmd_buf_addr = kmd_buf_info->cpu_addr +
 			kmd_buf_info->used_bytes/4 +
 			total_used_bytes/4;
-		hw_mgr_res = &ctx->res_list_ife_out[res_id_out];
 
 		rc = cam_isp_add_cmd_buf_update(
 			hw_mgr_res, blob_type,
@@ -2255,8 +2293,9 @@ static int cam_isp_blob_hfr_update(
 			&bytes_used);
 		if (rc < 0) {
 			CAM_ERR(CAM_ISP,
-				"Failed cmd_update, base_idx=%d, rc=%d",
-				blob_info->base_info->idx, bytes_used);
+				"Failed HFR cmd_update base_idx=%d out=0x%x rc=%d",
+				blob_info->base_info->idx,
+				port_hfr_config->resource_type, rc);
 			return rc;
 		}
 
@@ -2297,6 +2336,11 @@ static int cam_isp_blob_clock_update(
 	uint32_t                               j;
 
 	ctx = prepare->ctxt_to_hw_map;
+	if (!ctx) {
+		CAM_ERR(CAM_ISP, "clock update: null ctxt_to_hw_map");
+		dump_stack();
+		return -EPERM;
+	}
 
 	CAM_DBG(CAM_ISP,
 		"usage=%u left_clk= %lu right_clk=%lu",
@@ -2458,6 +2502,15 @@ static int cam_ife_mgr_prepare_hw_update(void *hw_mgr_priv,
 
 	ctx = (struct cam_ife_hw_mgr_ctx *) prepare->ctxt_to_hw_map;
 	hw_mgr = (struct cam_ife_hw_mgr *)hw_mgr_priv;
+
+	/* NULL map → &ctx->res_list_ife_out[0].res_type faults at 0x1a8 */
+	if (!ctx || !ctx->ctx_in_use) {
+		CAM_ERR(CAM_ISP,
+			"prepare_hw_update: null/idle ctxt_to_hw_map=%pK",
+			prepare->ctxt_to_hw_map);
+		dump_stack();
+		return -EPERM;
+	}
 
 	rc = cam_packet_util_validate_packet(prepare->packet);
 	if (rc)
@@ -3722,6 +3775,12 @@ static int cam_ife_hw_mgr_handle_buf_done_for_hw_res(
 	CAM_DBG(CAM_ISP, "Enter");
 
 	ife_hwr_mgr_ctx = evt_payload->ctx;
+	if (!ife_hwr_mgr_ctx) {
+		CAM_ERR(CAM_ISP, "buf_done: null evt ctx (would fault @0x1a8)");
+		dump_stack();
+		return 0;
+	}
+
 	ife_hwr_irq_wm_done_cb =
 		ife_hwr_mgr_ctx->common.event_cb[CAM_ISP_HW_EVENT_DONE];
 
