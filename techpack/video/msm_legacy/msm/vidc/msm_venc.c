@@ -2870,8 +2870,19 @@ int msm_venc_s_fmt(struct msm_vidc_inst *inst, struct v4l2_format *f)
 		buff_req_buffer = get_buff_req_buffer(inst,
 			HAL_BUFFER_OUTPUT);
 
-		f->fmt.pix_mp.plane_fmt[0].sizeimage = buff_req_buffer ?
-				buff_req_buffer->buffer_size : 0;
+		/*
+		 * AR50 sometimes reports a non-4K-aligned OUTPUT size
+		 * (e.g. 2350080 for 1080x2160). msm_vidc_qbuf rejects those
+		 * on FTB ("buffer size not 4K aligned"), so align here and
+		 * fall back to the compressed-frame estimate if FW is silent.
+		 */
+		if (buff_req_buffer && buff_req_buffer->buffer_size)
+			f->fmt.pix_mp.plane_fmt[0].sizeimage =
+				ALIGN(buff_req_buffer->buffer_size, SZ_4K);
+		else
+			f->fmt.pix_mp.plane_fmt[0].sizeimage =
+				fmt->get_frame_size(0, f->fmt.pix_mp.height,
+						    f->fmt.pix_mp.width);
 
 		/*
 		 * Get CAPTURE plane Extradata size from HW. This may change
