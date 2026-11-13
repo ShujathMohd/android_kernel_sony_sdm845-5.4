@@ -1778,8 +1778,9 @@ static int try_get_ctrl(struct msm_vidc_inst *inst, struct v4l2_ctrl *ctrl)
 			inst->profile);
 		break;
 	case V4L2_CID_MPEG_VIDC_VIDEO_HEVC_PROFILE:
+	case V4L2_CID_MPEG_VIDEO_HEVC_PROFILE:
 		ctrl->val = msm_comm_hal_to_v4l2(
-			V4L2_CID_MPEG_VIDC_VIDEO_HEVC_PROFILE,
+			ctrl->id,
 			inst->profile);
 		break;
 	case V4L2_CID_MPEG_VIDC_IMG_GRID_ENABLE:

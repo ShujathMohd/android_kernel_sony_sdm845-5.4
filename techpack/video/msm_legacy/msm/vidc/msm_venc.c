@@ -504,6 +504,43 @@ static struct msm_vidc_ctrl msm_venc_ctrls[] = {
 		.qmenu = hevc_profile,
 	},
 	{
+		/* Kona OMX S_CTRL uses the standard CID (not VIDC-prefixed). */
+		.id = V4L2_CID_MPEG_VIDEO_HEVC_PROFILE,
+		.name = "HEVC Profile (std)",
+		.type = V4L2_CTRL_TYPE_MENU,
+		.minimum = V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN,
+		.maximum = V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN_STILL_PICTURE,
+		.default_value = V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN,
+		.menu_skip_mask =  ~(
+		(1 << V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN) |
+		(1 << V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN_STILL_PICTURE) |
+		(1 << V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN_10)
+		),
+		.qmenu = hevc_profile,
+	},
+	{
+		.id = V4L2_CID_MPEG_VIDEO_HEVC_LEVEL,
+		.name = "HEVC Level (std)",
+		.type = V4L2_CTRL_TYPE_INTEGER,
+		.minimum = V4L2_MPEG_VIDEO_HEVC_LEVEL_1,
+		.maximum = V4L2_MPEG_VIDEO_HEVC_LEVEL_6_2,
+		.default_value = V4L2_MPEG_VIDEO_HEVC_LEVEL_5_1,
+		.step = 1,
+		.menu_skip_mask = 0,
+		.qmenu = NULL,
+	},
+	{
+		.id = V4L2_CID_MPEG_VIDEO_HEVC_TIER,
+		.name = "HEVC Tier (std)",
+		.type = V4L2_CTRL_TYPE_INTEGER,
+		.minimum = V4L2_MPEG_VIDEO_HEVC_TIER_MAIN,
+		.maximum = V4L2_MPEG_VIDEO_HEVC_TIER_HIGH,
+		.default_value = V4L2_MPEG_VIDEO_HEVC_TIER_HIGH,
+		.step = 1,
+		.menu_skip_mask = 0,
+		.qmenu = NULL,
+	},
+	{
 		.id = V4L2_CID_MPEG_VIDC_VIDEO_HEVC_TIER_LEVEL,
 		.name = "HEVC Tier and Level",
 		.type = V4L2_CTRL_TYPE_MENU,
@@ -1427,6 +1464,8 @@ int msm_venc_s_ctrl(struct msm_vidc_inst *inst, struct v4l2_ctrl *ctrl)
 	u32 property_id = 0, property_val = 0;
 	void *pdata = NULL;
 	struct v4l2_ctrl *temp_ctrl = NULL;
+	struct v4l2_ctrl *tier_ctrl = NULL;
+	struct v4l2_ctrl *level_ctrl = NULL;
 	struct hfi_device *hdev;
 	struct hal_extradata_enable extra;
 	struct hal_ltr_use use_ltr;
@@ -1711,6 +1750,24 @@ int msm_venc_s_ctrl(struct msm_vidc_inst *inst, struct v4l2_ctrl *ctrl)
 				ctrl->val);
 		pdata = &profile_level;
 		break;
+	case V4L2_CID_MPEG_VIDEO_HEVC_PROFILE:
+		/* Same HAL path as VIDC-prefixed profile; std level+tier below. */
+		temp_ctrl = TRY_GET_CTRL(V4L2_CID_MPEG_VIDEO_HEVC_LEVEL);
+		tier_ctrl = TRY_GET_CTRL(V4L2_CID_MPEG_VIDEO_HEVC_TIER);
+
+		property_id = HAL_PARAM_PROFILE_LEVEL_CURRENT;
+		profile_level.profile = msm_comm_v4l2_to_hal(ctrl->id,
+							ctrl->val);
+		profile_level.level = msm_comm_v4l2_to_hal(
+				V4L2_CID_MPEG_VIDEO_HEVC_LEVEL,
+				temp_ctrl->val);
+		/* v4l2_to_hal(LEVEL) returns high-tier; demote if Main tier. */
+		if (tier_ctrl->val == V4L2_MPEG_VIDEO_HEVC_TIER_MAIN)
+			profile_level.level = (profile_level.level & 0x0fffffff) |
+				0x10000000;
+		pdata = &profile_level;
+		inst->profile = profile_level.profile;
+		break;
 	case V4L2_CID_MPEG_VIDC_VIDEO_HEVC_PROFILE:
 		temp_ctrl =
 			TRY_GET_CTRL(V4L2_CID_MPEG_VIDC_VIDEO_HEVC_TIER_LEVEL);
@@ -1723,6 +1780,24 @@ int msm_venc_s_ctrl(struct msm_vidc_inst *inst, struct v4l2_ctrl *ctrl)
 				temp_ctrl->val);
 		pdata = &profile_level;
 		inst->profile = profile_level.profile;
+		break;
+	case V4L2_CID_MPEG_VIDEO_HEVC_LEVEL:
+	case V4L2_CID_MPEG_VIDEO_HEVC_TIER:
+		temp_ctrl = TRY_GET_CTRL(V4L2_CID_MPEG_VIDEO_HEVC_PROFILE);
+		tier_ctrl = TRY_GET_CTRL(V4L2_CID_MPEG_VIDEO_HEVC_TIER);
+		level_ctrl = TRY_GET_CTRL(V4L2_CID_MPEG_VIDEO_HEVC_LEVEL);
+
+		property_id = HAL_PARAM_PROFILE_LEVEL_CURRENT;
+		profile_level.profile = msm_comm_v4l2_to_hal(
+				V4L2_CID_MPEG_VIDEO_HEVC_PROFILE,
+				temp_ctrl->val);
+		profile_level.level = msm_comm_v4l2_to_hal(
+				V4L2_CID_MPEG_VIDEO_HEVC_LEVEL,
+				level_ctrl->val);
+		if (tier_ctrl->val == V4L2_MPEG_VIDEO_HEVC_TIER_MAIN)
+			profile_level.level = (profile_level.level & 0x0fffffff) |
+				0x10000000;
+		pdata = &profile_level;
 		break;
 	case V4L2_CID_MPEG_VIDC_VIDEO_HEVC_TIER_LEVEL:
 		temp_ctrl = TRY_GET_CTRL(V4L2_CID_MPEG_VIDC_VIDEO_HEVC_PROFILE);
