@@ -1039,6 +1039,9 @@ enum v4l2_mpeg_vidc_video_h264_vui_timing_info {
 };
 #define V4L2_CID_MPEG_VIDC_VENC_COMPLEXITY \
 	(V4L2_CID_MPEG_MSM_VIDC_BASE + 167)
+/* Match kona OMX kernel-headers (BASE+201); AR50 accepts as no-op store. */
+#define V4L2_CID_MPEG_VIDC_VENC_NATIVE_RECORDER \
+	(V4L2_CID_MPEG_MSM_VIDC_BASE + 201)
 
 struct msm_vidc_extradata_header {
 	unsigned int size;

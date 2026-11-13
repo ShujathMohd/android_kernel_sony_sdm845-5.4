@@ -210,6 +210,17 @@ static struct msm_vidc_ctrl msm_venc_ctrls[] = {
 		.qmenu = NULL,
 	},
 	{
+		.id = V4L2_CID_MPEG_VIDC_VENC_NATIVE_RECORDER,
+		.name = "Enable/Disable Native Recorder",
+		.type = V4L2_CTRL_TYPE_BOOLEAN,
+		.minimum = V4L2_MPEG_MSM_VIDC_DISABLE,
+		.maximum = V4L2_MPEG_MSM_VIDC_ENABLE,
+		.default_value = V4L2_MPEG_MSM_VIDC_DISABLE,
+		.step = 1,
+		.menu_skip_mask = 0,
+		.qmenu = NULL,
+	},
+	{
 		.id = V4L2_CID_MPEG_VIDC_VIDEO_I_FRAME_QP,
 		.name = "I Frame Quantization",
 		.type = V4L2_CTRL_TYPE_INTEGER,
@@ -2358,6 +2369,14 @@ int msm_venc_s_ctrl(struct msm_vidc_inst *inst, struct v4l2_ctrl *ctrl)
 			frame_rate.buffer_type = HAL_BUFFER_OUTPUT;
 			pdata = &frame_rate;
 		}
+		break;
+	case V4L2_CID_MPEG_VIDC_VENC_NATIVE_RECORDER:
+		/*
+		 * Kona OMX always sets Native Recorder (id BASE+201) on ETB.
+		 * AR50 has no HFI property for it; accept/store like kona s_ctrl.
+		 */
+		dprintk(VIDC_DBG, "Native Recorder: %d (no-op on AR50)\n",
+			ctrl->val);
 		break;
 	default:
 		dprintk(VIDC_ERR, "Unsupported index: %x\n", ctrl->id);
