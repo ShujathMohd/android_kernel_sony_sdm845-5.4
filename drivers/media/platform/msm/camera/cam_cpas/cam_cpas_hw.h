@@ -13,6 +13,8 @@
 #ifndef _CAM_CPAS_HW_H_
 #define _CAM_CPAS_HW_H_
 
+#include <linux/interconnect.h>
+
 #include "cam_cpas_api.h"
 #include "cam_cpas_hw_intf.h"
 #include "cam_common_util.h"
@@ -110,12 +112,16 @@ struct cam_cpas_client {
  *
  * @src: Bus master/src id
  * @dst: Bus slave/dst id
- * @pdata: Bus pdata information
- * @client_id: Bus client id
+ * @pdata: Bus pdata information (msm-bus path)
+ * @client_id: Bus client id (msm-bus path)
+ * @icc_path: Interconnect path (5.4 ICC path)
+ * @level_ab_kBps: Per-level AB table for ICC level votes (KBps)
+ * @level_ib_kBps: Per-level IB table for ICC level votes (KBps)
  * @num_usecases: Number of use cases for this client
  * @num_paths: Number of paths for this client
  * @curr_vote_level: current voted index
  * @dyn_vote: Whether dynamic voting enabled
+ * @use_icc: True when voting via interconnect instead of msm-bus
  * @lock: Mutex lock used while voting on this client
  * @valid: Whether bus client is valid
  *
@@ -125,10 +131,14 @@ struct cam_cpas_bus_client {
 	int dst;
 	struct msm_bus_scale_pdata *pdata;
 	uint32_t client_id;
+	struct icc_path *icc_path;
+	u32 *level_ab_kBps;
+	u32 *level_ib_kBps;
 	int num_usecases;
 	int num_paths;
 	unsigned int curr_vote_level;
 	bool dyn_vote;
+	bool use_icc;
 	struct mutex lock;
 	bool valid;
 };

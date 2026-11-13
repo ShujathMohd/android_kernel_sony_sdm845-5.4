@@ -14,9 +14,11 @@
 #include <linux/platform_device.h>
 #include <linux/of.h>
 #include <linux/msm-bus.h>
+#include <linux/interconnect.h>
 #include <linux/pm_opp.h>
 #include <linux/slab.h>
 #include <linux/module.h>
+#include <linux/math64.h>
 
 #include "cam_cpas_hw.h"
 #include "cam_cpas_hw_intf.h"
@@ -67,7 +69,8 @@ int cam_cpas_util_reg_update(struct cam_hw_info *cpas_hw,
 static int cam_cpas_util_vote_bus_client_level(
 	struct cam_cpas_bus_client *bus_client, unsigned int level)
 {
-	/* msm-bus optional until QCOM_BUS_SCALING is enabled on 5.4 */
+	int rc;
+
 	if (!bus_client->valid)
 		return 0;
 
@@ -86,9 +89,25 @@ static int cam_cpas_util_vote_bus_client_level(
 	if (level == bus_client->curr_vote_level)
 		return 0;
 
-	CAM_DBG(CAM_CPAS, "Bus client[%d] index[%d]", bus_client->client_id,
-		level);
-	msm_bus_scale_client_update_request(bus_client->client_id, level);
+	if (bus_client->use_icc) {
+		CAM_DBG(CAM_CPAS, "ICC client src=%d dst=%d level=%d ab=%u ib=%u",
+			bus_client->src, bus_client->dst, level,
+			bus_client->level_ab_kBps[level],
+			bus_client->level_ib_kBps[level]);
+		rc = icc_set_bw(bus_client->icc_path,
+			kBps_to_icc(bus_client->level_ab_kBps[level]),
+			kBps_to_icc(bus_client->level_ib_kBps[level]));
+		if (rc) {
+			CAM_ERR(CAM_CPAS, "icc_set_bw level=%d failed rc=%d",
+				level, rc);
+			return rc;
+		}
+	} else {
+		CAM_DBG(CAM_CPAS, "Bus client[%d] index[%d]",
+			bus_client->client_id, level);
+		msm_bus_scale_client_update_request(bus_client->client_id,
+			level);
+	}
 	bus_client->curr_vote_level = level;
 
 	return 0;
@@ -101,6 +120,7 @@ static int cam_cpas_util_vote_bus_client_bw(
 	struct msm_bus_paths *path;
 	struct msm_bus_scale_pdata *pdata;
 	int idx = 0;
+	int rc;
 	uint64_t min_camnoc_ib_bw = CAM_CPAS_AXI_MIN_CAMNOC_IB_BW;
 
 	if (cam_min_camnoc_ib_bw > 0)
@@ -112,13 +132,48 @@ static int cam_cpas_util_vote_bus_client_bw(
 	if (!bus_client->valid)
 		return 0;
 
-	if ((bus_client->num_usecases != 2) ||
-		(bus_client->num_paths != 1) ||
-		(bus_client->dyn_vote != true)) {
+	if (!bus_client->dyn_vote) {
 		CAM_ERR(CAM_CPAS, "dynamic update not allowed %d %d %d",
 			bus_client->num_usecases, bus_client->num_paths,
 			bus_client->dyn_vote);
 		return -EINVAL;
+	}
+
+	/* msm-bus dyn vote needs the classic 2-usecase ping-pong */
+	if (!bus_client->use_icc &&
+	    ((bus_client->num_usecases != 2) ||
+	     (bus_client->num_paths != 1))) {
+		CAM_ERR(CAM_CPAS, "dynamic update not allowed %d %d %d",
+			bus_client->num_usecases, bus_client->num_paths,
+			bus_client->dyn_vote);
+		return -EINVAL;
+	}
+
+	if (camnoc_bw == true) {
+		if ((ab > 0) && (ab < CAM_CPAS_AXI_MIN_CAMNOC_AB_BW))
+			ab = CAM_CPAS_AXI_MIN_CAMNOC_AB_BW;
+
+		if ((ib > 0) && (ib < min_camnoc_ib_bw))
+			ib = min_camnoc_ib_bw;
+	} else {
+		if ((ab > 0) && (ab < CAM_CPAS_AXI_MIN_MNOC_AB_BW))
+			ab = CAM_CPAS_AXI_MIN_MNOC_AB_BW;
+
+		if ((ib > 0) && (ib < CAM_CPAS_AXI_MIN_MNOC_IB_BW))
+			ib = CAM_CPAS_AXI_MIN_MNOC_IB_BW;
+	}
+
+	if (bus_client->use_icc) {
+		/* Spectra ab/ib are Bps; ICC wants kBps */
+		CAM_DBG(CAM_CPAS, "ICC dyn src=%d dst=%d ab=%llu ib=%llu",
+			bus_client->src, bus_client->dst, ab, ib);
+		rc = icc_set_bw(bus_client->icc_path,
+			Bps_to_icc(ab), Bps_to_icc(ib));
+		if (rc) {
+			CAM_ERR(CAM_CPAS, "icc_set_bw dyn failed rc=%d", rc);
+			return rc;
+		}
+		return 0;
 	}
 
 	mutex_lock(&bus_client->lock);
@@ -135,20 +190,6 @@ static int cam_cpas_util_vote_bus_client_bw(
 	bus_client->curr_vote_level = idx;
 	mutex_unlock(&bus_client->lock);
 
-	if (camnoc_bw == true) {
-		if ((ab > 0) && (ab < CAM_CPAS_AXI_MIN_CAMNOC_AB_BW))
-			ab = CAM_CPAS_AXI_MIN_CAMNOC_AB_BW;
-
-		if ((ib > 0) && (ib < min_camnoc_ib_bw))
-			ib = min_camnoc_ib_bw;
-	} else {
-		if ((ab > 0) && (ab < CAM_CPAS_AXI_MIN_MNOC_AB_BW))
-			ab = CAM_CPAS_AXI_MIN_MNOC_AB_BW;
-
-		if ((ib > 0) && (ib < CAM_CPAS_AXI_MIN_MNOC_IB_BW))
-			ib = CAM_CPAS_AXI_MIN_MNOC_IB_BW;
-	}
-
 	pdata = bus_client->pdata;
 	path = &(pdata->usecase[idx]);
 	path->vectors[0].ab = ab;
@@ -161,6 +202,150 @@ static int cam_cpas_util_vote_bus_client_bw(
 	return 0;
 }
 
+static int cam_cpas_util_register_bus_client_icc(
+	struct cam_hw_soc_info *soc_info, struct device_node *dev_node,
+	struct cam_cpas_bus_client *bus_client)
+{
+	struct of_phandle_args src_args = {0}, dst_args = {0};
+	const char *name = NULL;
+	u32 num_usecases = 0;
+	int num_bw_values, num_levels, i, rc;
+
+	rc = of_property_read_string(dev_node, "interconnect-names", &name);
+	if (rc)
+		name = dev_node->name;
+
+	rc = of_parse_phandle_with_args(dev_node, "interconnects",
+		"#interconnect-cells", 0, &src_args);
+	if (rc) {
+		CAM_ERR(CAM_CPAS, "failed to read icc src for %s rc=%d",
+			name, rc);
+		return rc;
+	}
+	if (src_args.args_count != 1) {
+		CAM_ERR(CAM_CPAS, "Invalid icc src args_count=%d for %s",
+			src_args.args_count, name);
+		of_node_put(src_args.np);
+		return -EINVAL;
+	}
+	bus_client->src = src_args.args[0];
+	of_node_put(src_args.np);
+
+	rc = of_parse_phandle_with_args(dev_node, "interconnects",
+		"#interconnect-cells", 1, &dst_args);
+	if (rc) {
+		CAM_ERR(CAM_CPAS, "failed to read icc dst for %s rc=%d",
+			name, rc);
+		return rc;
+	}
+	if (dst_args.args_count != 1) {
+		CAM_ERR(CAM_CPAS, "Invalid icc dst args_count=%d for %s",
+			dst_args.args_count, name);
+		of_node_put(dst_args.np);
+		return -EINVAL;
+	}
+	bus_client->dst = dst_args.args[0];
+	of_node_put(dst_args.np);
+
+	bus_client->dyn_vote = of_property_read_bool(dev_node, "bus-dyn-vote") ||
+		of_property_read_bool(dev_node, "qcom,msm-bus-vector-dyn-vote");
+
+	if (!bus_client->dyn_vote) {
+		rc = of_property_read_u32(dev_node, "bus-num-cases",
+			&num_usecases);
+		if (rc)
+			rc = of_property_read_u32(dev_node, "cam-ahb-num-cases",
+				&num_usecases);
+		if (rc || !num_usecases) {
+			CAM_ERR(CAM_CPAS, "missing bus-num-cases for %s", name);
+			return rc ? rc : -EINVAL;
+		}
+
+		num_bw_values = of_property_count_u32_elems(dev_node,
+			"bus-bw-KBps");
+		if (num_bw_values <= 0)
+			num_bw_values = of_property_count_u32_elems(dev_node,
+				"cam-ahb-bw-KBps");
+		if (num_bw_values <= 0) {
+			CAM_ERR(CAM_CPAS, "missing bus-bw-KBps for %s", name);
+			return -EINVAL;
+		}
+
+		num_levels = num_bw_values / 2;
+		if (num_levels != num_usecases) {
+			CAM_ERR(CAM_CPAS,
+				"%s usecases=%u but bw levels=%d",
+				name, num_usecases, num_levels);
+			return -EINVAL;
+		}
+
+		bus_client->level_ab_kBps = kcalloc(num_levels,
+			sizeof(*bus_client->level_ab_kBps), GFP_KERNEL);
+		bus_client->level_ib_kBps = kcalloc(num_levels,
+			sizeof(*bus_client->level_ib_kBps), GFP_KERNEL);
+		if (!bus_client->level_ab_kBps || !bus_client->level_ib_kBps) {
+			kfree(bus_client->level_ab_kBps);
+			kfree(bus_client->level_ib_kBps);
+			bus_client->level_ab_kBps = NULL;
+			bus_client->level_ib_kBps = NULL;
+			return -ENOMEM;
+		}
+
+		for (i = 0; i < num_levels; i++) {
+			const char *bw_prop =
+				of_find_property(dev_node, "bus-bw-KBps", NULL) ?
+				"bus-bw-KBps" : "cam-ahb-bw-KBps";
+
+			of_property_read_u32_index(dev_node, bw_prop, i * 2,
+				&bus_client->level_ab_kBps[i]);
+			of_property_read_u32_index(dev_node, bw_prop, i * 2 + 1,
+				&bus_client->level_ib_kBps[i]);
+		}
+		bus_client->num_usecases = num_usecases;
+	} else {
+		/* Dyn ICC clients vote ab/ib directly; no level table */
+		bus_client->num_usecases = 2;
+	}
+
+	bus_client->icc_path = icc_get(&soc_info->pdev->dev,
+		bus_client->src, bus_client->dst);
+	if (IS_ERR_OR_NULL(bus_client->icc_path)) {
+		CAM_ERR(CAM_CPAS, "icc_get failed for %s src=%d dst=%d",
+			name, bus_client->src, bus_client->dst);
+		kfree(bus_client->level_ab_kBps);
+		kfree(bus_client->level_ib_kBps);
+		bus_client->level_ab_kBps = NULL;
+		bus_client->level_ib_kBps = NULL;
+		bus_client->icc_path = NULL;
+		return -EINVAL;
+	}
+
+	rc = icc_set_bw(bus_client->icc_path, 0, 0);
+	if (rc) {
+		CAM_ERR(CAM_CPAS, "icc_set_bw(0) failed for %s rc=%d", name, rc);
+		icc_put(bus_client->icc_path);
+		bus_client->icc_path = NULL;
+		kfree(bus_client->level_ab_kBps);
+		kfree(bus_client->level_ib_kBps);
+		bus_client->level_ab_kBps = NULL;
+		bus_client->level_ib_kBps = NULL;
+		return rc;
+	}
+
+	bus_client->num_paths = 1;
+	bus_client->curr_vote_level = 0;
+	bus_client->use_icc = true;
+	bus_client->valid = true;
+	mutex_init(&bus_client->lock);
+
+	CAM_INFO(CAM_CPAS,
+		"ICC bus client %s src=%d dst=%d dyn=%d usecases=%d",
+		name, bus_client->src, bus_client->dst,
+		bus_client->dyn_vote, bus_client->num_usecases);
+
+	return 0;
+}
+
 static int cam_cpas_util_register_bus_client(
 	struct cam_hw_soc_info *soc_info, struct device_node *dev_node,
 	struct cam_cpas_bus_client *bus_client)
@@ -169,15 +354,16 @@ static int cam_cpas_util_register_bus_client(
 	uint32_t client_id;
 	int rc;
 
+	memset(bus_client, 0, sizeof(*bus_client));
+
+	/* Prefer interconnects on 5.4 (msm-bus is stubbed / off) */
+	if (of_find_property(dev_node, "interconnects", NULL))
+		return cam_cpas_util_register_bus_client_icc(soc_info,
+			dev_node, bus_client);
+
 	pdata = msm_bus_pdata_from_node(soc_info->pdev,
 		dev_node);
 	if (!pdata) {
-		/*
-		 * Spectra still speaks qcom,msm-bus,* (stock/4.19). On 5.4
-		 * Tama, CONFIG_QCOM_BUS_SCALING is off until msm_bus is API-
-		 * clean, so pdata stubs return NULL. Skip voting rather than
-		 * failing CPAS probe; DT already has the stock msm-bus props.
-		 */
 		CAM_WARN(CAM_CPAS,
 			"msm-bus pdata unavailable; skipping bus client for %s",
 			dev_node->name ? dev_node->name : "cpas");
@@ -218,6 +404,7 @@ static int cam_cpas_util_register_bus_client(
 	bus_client->num_usecases = pdata->num_usecases;
 	bus_client->num_paths = pdata->usecase[0].num_paths;
 	bus_client->curr_vote_level = 0;
+	bus_client->use_icc = false;
 	bus_client->valid = true;
 	mutex_init(&bus_client->lock);
 
@@ -243,8 +430,18 @@ static int cam_cpas_util_unregister_bus_client(
 	else
 		cam_cpas_util_vote_bus_client_level(bus_client, 0);
 
-	msm_bus_scale_unregister_client(bus_client->client_id);
+	if (bus_client->use_icc) {
+		icc_put(bus_client->icc_path);
+		bus_client->icc_path = NULL;
+		kfree(bus_client->level_ab_kBps);
+		kfree(bus_client->level_ib_kBps);
+		bus_client->level_ab_kBps = NULL;
+		bus_client->level_ib_kBps = NULL;
+	} else {
+		msm_bus_scale_unregister_client(bus_client->client_id);
+	}
 	bus_client->valid = false;
+	bus_client->use_icc = false;
 
 	mutex_destroy(&bus_client->lock);
 
