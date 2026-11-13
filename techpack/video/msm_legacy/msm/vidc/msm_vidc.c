@@ -191,8 +191,15 @@ int msm_vidc_query_ctrl(void *instance, struct v4l2_queryctrl *ctrl)
 		break;
 	case V4L2_CID_MPEG_VIDEO_H264_PROFILE:
 	case V4L2_CID_MPEG_VIDC_VIDEO_HEVC_PROFILE:
+	/*
+	 * sm8350 OMX queries the standard V4L2 HEVC/VP9 profile CIDs.
+	 * msm_legacy only had the VIDC-prefixed ones → empty MediaCodec
+	 * profile/levels → HEVC (and VP9 profile checks) always NoSupport.
+	 */
+	case V4L2_CID_MPEG_VIDEO_HEVC_PROFILE:
 	case V4L2_CID_MPEG_VIDC_VIDEO_MPEG2_PROFILE:
 	case V4L2_CID_MPEG_VIDC_VIDEO_VP9_PROFILE:
+	case V4L2_CID_MPEG_VIDEO_VP9_PROFILE:
 	{
 		prof_lev_supp = &inst->capability.profile_level;
 		for (i = 0; i < prof_lev_supp->profile_count; i++) {
@@ -210,6 +217,7 @@ int msm_vidc_query_ctrl(void *instance, struct v4l2_queryctrl *ctrl)
 	case V4L2_CID_MPEG_VIDEO_H264_LEVEL:
 	case V4L2_CID_MPEG_VIDC_VIDEO_VP8_PROFILE_LEVEL:
 	case V4L2_CID_MPEG_VIDC_VIDEO_HEVC_TIER_LEVEL:
+	case V4L2_CID_MPEG_VIDEO_HEVC_LEVEL:
 	case V4L2_CID_MPEG_VIDC_VIDEO_MPEG2_LEVEL:
 	case V4L2_CID_MPEG_VIDC_VIDEO_VP9_LEVEL:
 	{
@@ -224,6 +232,17 @@ int msm_vidc_query_ctrl(void *instance, struct v4l2_queryctrl *ctrl)
 			dprintk(VIDC_WARN, "Invalid max level");
 			rc = -EINVAL;
 		}
+		break;
+	}
+	case V4L2_CID_MPEG_VIDEO_HEVC_TIER:
+	{
+		/*
+		 * AR50 advertises high-tier HEVC; OMX uses tier_cap.maximum
+		 * to promote MainTier OMX levels to HighTier (<<= 1).
+		 */
+		ctrl->minimum = V4L2_MPEG_VIDEO_HEVC_TIER_MAIN;
+		ctrl->maximum = V4L2_MPEG_VIDEO_HEVC_TIER_HIGH;
+		ctrl->default_value = V4L2_MPEG_VIDEO_HEVC_TIER_HIGH;
 		break;
 	}
 	default:

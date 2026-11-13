@@ -185,6 +185,7 @@ int msm_comm_hal_to_v4l2(int id, int value)
 			goto unknown_value;
 		}
 	case V4L2_CID_MPEG_VIDC_VIDEO_HEVC_PROFILE:
+	case V4L2_CID_MPEG_VIDEO_HEVC_PROFILE:
 		switch (value) {
 		case HAL_HEVC_PROFILE_MAIN:
 			return V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN;
@@ -192,6 +193,55 @@ int msm_comm_hal_to_v4l2(int id, int value)
 			return V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN_STILL_PICTURE;
 		case HAL_HEVC_PROFILE_MAIN10:
 			return V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN_10;
+		default:
+			goto unknown_value;
+		}
+	/*
+	 * Standard V4L2 HEVC level (no tier). sm8350 OMX convert_* tables
+	 * expect these; msm_legacy capability still uses combined HAL
+	 * MAIN/HIGH_TIER_LEVEL_* values.
+	 */
+	case V4L2_CID_MPEG_VIDEO_HEVC_LEVEL:
+		switch (value) {
+		case HAL_HEVC_MAIN_TIER_LEVEL_1:
+		case HAL_HEVC_HIGH_TIER_LEVEL_1:
+			return V4L2_MPEG_VIDEO_HEVC_LEVEL_1;
+		case HAL_HEVC_MAIN_TIER_LEVEL_2:
+		case HAL_HEVC_HIGH_TIER_LEVEL_2:
+			return V4L2_MPEG_VIDEO_HEVC_LEVEL_2;
+		case HAL_HEVC_MAIN_TIER_LEVEL_2_1:
+		case HAL_HEVC_HIGH_TIER_LEVEL_2_1:
+			return V4L2_MPEG_VIDEO_HEVC_LEVEL_2_1;
+		case HAL_HEVC_MAIN_TIER_LEVEL_3:
+		case HAL_HEVC_HIGH_TIER_LEVEL_3:
+			return V4L2_MPEG_VIDEO_HEVC_LEVEL_3;
+		case HAL_HEVC_MAIN_TIER_LEVEL_3_1:
+		case HAL_HEVC_HIGH_TIER_LEVEL_3_1:
+			return V4L2_MPEG_VIDEO_HEVC_LEVEL_3_1;
+		case HAL_HEVC_MAIN_TIER_LEVEL_4:
+		case HAL_HEVC_HIGH_TIER_LEVEL_4:
+			return V4L2_MPEG_VIDEO_HEVC_LEVEL_4;
+		case HAL_HEVC_MAIN_TIER_LEVEL_4_1:
+		case HAL_HEVC_HIGH_TIER_LEVEL_4_1:
+			return V4L2_MPEG_VIDEO_HEVC_LEVEL_4_1;
+		case HAL_HEVC_MAIN_TIER_LEVEL_5:
+		case HAL_HEVC_HIGH_TIER_LEVEL_5:
+			return V4L2_MPEG_VIDEO_HEVC_LEVEL_5;
+		case HAL_HEVC_MAIN_TIER_LEVEL_5_1:
+		case HAL_HEVC_HIGH_TIER_LEVEL_5_1:
+			return V4L2_MPEG_VIDEO_HEVC_LEVEL_5_1;
+		case HAL_HEVC_MAIN_TIER_LEVEL_5_2:
+		case HAL_HEVC_HIGH_TIER_LEVEL_5_2:
+			return V4L2_MPEG_VIDEO_HEVC_LEVEL_5_2;
+		case HAL_HEVC_MAIN_TIER_LEVEL_6:
+		case HAL_HEVC_HIGH_TIER_LEVEL_6:
+			return V4L2_MPEG_VIDEO_HEVC_LEVEL_6;
+		case HAL_HEVC_MAIN_TIER_LEVEL_6_1:
+		case HAL_HEVC_HIGH_TIER_LEVEL_6_1:
+			return V4L2_MPEG_VIDEO_HEVC_LEVEL_6_1;
+		case HAL_HEVC_MAIN_TIER_LEVEL_6_2:
+		case HAL_HEVC_HIGH_TIER_LEVEL_6_2:
+			return V4L2_MPEG_VIDEO_HEVC_LEVEL_6_2;
 		default:
 			goto unknown_value;
 		}
@@ -277,6 +327,15 @@ int msm_comm_hal_to_v4l2(int id, int value)
 			return V4L2_MPEG_VIDC_VIDEO_VP9_PROFILE_P2_10;
 		case HAL_VP9_PROFILE_UNUSED:
 			return V4L2_MPEG_VIDC_VIDEO_VP9_PROFILE_UNUSED;
+		default:
+			goto unknown_value;
+		}
+	case V4L2_CID_MPEG_VIDEO_VP9_PROFILE:
+		switch (value) {
+		case HAL_VP9_PROFILE_P0:
+			return V4L2_MPEG_VIDEO_VP9_PROFILE_0;
+		case HAL_VP9_PROFILE_P2_10:
+			return V4L2_MPEG_VIDEO_VP9_PROFILE_2;
 		default:
 			goto unknown_value;
 		}
@@ -434,6 +493,7 @@ int msm_comm_v4l2_to_hal(int id, int value)
 			goto unknown_value;
 		}
 	case V4L2_CID_MPEG_VIDC_VIDEO_HEVC_PROFILE:
+	case V4L2_CID_MPEG_VIDEO_HEVC_PROFILE:
 		switch (value) {
 		case V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN:
 			return HAL_HEVC_PROFILE_MAIN;
@@ -441,6 +501,47 @@ int msm_comm_v4l2_to_hal(int id, int value)
 			return HAL_HEVC_PROFILE_MAIN_STILL_PIC;
 		case V4L2_MPEG_VIDEO_HEVC_PROFILE_MAIN_10:
 			return HAL_HEVC_PROFILE_MAIN10;
+		default:
+			goto unknown_value;
+		}
+	case V4L2_CID_MPEG_VIDEO_HEVC_LEVEL:
+		/* Prefer high-tier HAL values (AR50 advertises high tier). */
+		switch (value) {
+		case V4L2_MPEG_VIDEO_HEVC_LEVEL_1:
+			return HAL_HEVC_HIGH_TIER_LEVEL_1;
+		case V4L2_MPEG_VIDEO_HEVC_LEVEL_2:
+			return HAL_HEVC_HIGH_TIER_LEVEL_2;
+		case V4L2_MPEG_VIDEO_HEVC_LEVEL_2_1:
+			return HAL_HEVC_HIGH_TIER_LEVEL_2_1;
+		case V4L2_MPEG_VIDEO_HEVC_LEVEL_3:
+			return HAL_HEVC_HIGH_TIER_LEVEL_3;
+		case V4L2_MPEG_VIDEO_HEVC_LEVEL_3_1:
+			return HAL_HEVC_HIGH_TIER_LEVEL_3_1;
+		case V4L2_MPEG_VIDEO_HEVC_LEVEL_4:
+			return HAL_HEVC_HIGH_TIER_LEVEL_4;
+		case V4L2_MPEG_VIDEO_HEVC_LEVEL_4_1:
+			return HAL_HEVC_HIGH_TIER_LEVEL_4_1;
+		case V4L2_MPEG_VIDEO_HEVC_LEVEL_5:
+			return HAL_HEVC_HIGH_TIER_LEVEL_5;
+		case V4L2_MPEG_VIDEO_HEVC_LEVEL_5_1:
+			return HAL_HEVC_HIGH_TIER_LEVEL_5_1;
+		case V4L2_MPEG_VIDEO_HEVC_LEVEL_5_2:
+			return HAL_HEVC_HIGH_TIER_LEVEL_5_2;
+		case V4L2_MPEG_VIDEO_HEVC_LEVEL_6:
+			return HAL_HEVC_HIGH_TIER_LEVEL_6;
+		case V4L2_MPEG_VIDEO_HEVC_LEVEL_6_1:
+			return HAL_HEVC_HIGH_TIER_LEVEL_6_1;
+		case V4L2_MPEG_VIDEO_HEVC_LEVEL_6_2:
+			return HAL_HEVC_HIGH_TIER_LEVEL_6_2;
+		default:
+			goto unknown_value;
+		}
+	case V4L2_CID_MPEG_VIDEO_HEVC_TIER:
+		switch (value) {
+		case V4L2_MPEG_VIDEO_HEVC_TIER_MAIN:
+			return HAL_HEVC_MAIN_TIER_LEVEL_1; /* tier marker only */
+		case V4L2_MPEG_VIDEO_HEVC_TIER_HIGH:
+			return HAL_HEVC_HIGH_TIER_LEVEL_1;
 		default:
 			goto unknown_value;
 		}
