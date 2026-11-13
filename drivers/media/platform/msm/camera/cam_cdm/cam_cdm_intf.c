@@ -37,8 +37,12 @@ static int get_cdm_mgr_refcount(void)
 
 	mutex_lock(&cam_cdm_mgr_lock);
 	if (cdm_mgr.probe_done == false) {
-		CAM_ERR(CAM_CDM, "CDM intf mgr not probed yet");
-		rc = -EPERM;
+		/*
+		 * Intf probe itself waits on CPAS (via virtual CDM). HW CDM
+		 * can race ahead — defer instead of permanent -EPERM.
+		 */
+		CAM_DBG(CAM_CDM, "CDM intf mgr not probed yet, defer");
+		rc = -EPROBE_DEFER;
 	} else {
 		CAM_DBG(CAM_CDM, "CDM intf mgr get refcount=%d",
 			cdm_mgr.refcount);
@@ -395,10 +399,12 @@ int cam_cdm_intf_register_hw_cdm(struct cam_hw_intf *hw,
 	if ((!hw) || (!data) || (!index))
 		return rc;
 
-	if (get_cdm_mgr_refcount()) {
-		CAM_ERR(CAM_CDM, "CDM intf mgr get refcount failed");
+	rc = get_cdm_mgr_refcount();
+	if (rc) {
+		CAM_ERR(CAM_CDM, "CDM intf mgr get refcount failed rc=%d", rc);
 		return rc;
 	}
+	rc = -EINVAL;
 
 	mutex_lock(&cam_cdm_mgr_lock);
 	if ((type == CAM_VIRTUAL_CDM) &&

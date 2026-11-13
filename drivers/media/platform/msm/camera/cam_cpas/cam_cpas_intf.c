@@ -83,8 +83,9 @@ int cam_cpas_get_hw_info(uint32_t *camera_family,
 	uint32_t *cam_caps)
 {
 	if (!CAM_CPAS_INTF_INITIALIZED()) {
-		CAM_ERR(CAM_CPAS, "cpas intf not initialized");
-		return -ENODEV;
+		/* Probe-time callers (ICP/IPE) must wait for titan GDSC/CPAS. */
+		CAM_DBG(CAM_CPAS, "cpas intf not ready, defer");
+		return -EPROBE_DEFER;
 	}
 
 	if (!camera_family || !camera_version || !cpas_version || !cam_caps) {
@@ -333,8 +334,15 @@ int cam_cpas_register_client(
 	int rc;
 
 	if (!CAM_CPAS_INTF_INITIALIZED()) {
-		CAM_ERR(CAM_CPAS, "cpas intf not initialized");
-		return -ENODEV;
+		/*
+		 * CPAS itself waits on titan_top_gdsc and binds late. Clients
+		 * that probe earlier must defer; returning -ENODEV made VFE/
+		 * CSID/CDM fail permanently and broke the ISP pipeline.
+		 */
+		CAM_DBG(CAM_CPAS, "cpas intf not ready, defer client %s",
+			register_params && register_params->identifier ?
+			register_params->identifier : "?");
+		return -EPROBE_DEFER;
 	}
 
 	if (g_cpas_intf->hw_intf->hw_ops.process_cmd) {
@@ -592,7 +600,8 @@ static int cam_cpas_dev_probe(struct platform_device *pdev)
 		goto error_hw_remove;
 
 	g_cpas_intf->probe_done = true;
-	CAM_DBG(CAM_CPAS,
+	/* INFO: bring-up — confirm CPAS actually binds before CCI/CSIPHY */
+	CAM_INFO(CAM_CPAS,
 		"CPAS INTF Probe success %d, %d.%d.%d, %d.%d.%d, 0x%x",
 		hw_caps->camera_family, hw_caps->camera_version.major,
 		hw_caps->camera_version.minor, hw_caps->camera_version.incr,
