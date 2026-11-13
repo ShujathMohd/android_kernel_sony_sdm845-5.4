@@ -154,6 +154,8 @@ int msm_vidc_query_ctrl(void *instance, struct v4l2_queryctrl *ctrl)
 		msm_vidc_ctrl_get_range(ctrl, &inst->capability.hier_b);
 		break;
 	case V4L2_CID_MPEG_VIDC_VIDEO_HIER_P_NUM_LAYERS:
+	case V4L2_CID_MPEG_VIDEO_HEVC_HIER_CODING_LAYER:
+		/* Kona OMX QUERYCTRL for temporal-layer caps uses the std CID. */
 		msm_vidc_ctrl_get_range(ctrl, &inst->capability.hier_p);
 		break;
 	case V4L2_CID_MPEG_VIDC_VENC_PARAM_LAYER_BITRATE:
