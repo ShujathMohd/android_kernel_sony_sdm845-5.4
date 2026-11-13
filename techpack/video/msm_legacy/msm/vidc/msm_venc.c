@@ -694,12 +694,27 @@ static struct msm_vidc_ctrl msm_venc_ctrls[] = {
 		.type = V4L2_CTRL_TYPE_MENU,
 		.minimum = V4L2_MPEG_VIDEO_HEADER_MODE_SEPARATE,
 		.maximum = V4L2_MPEG_VIDEO_HEADER_MODE_JOINED_WITH_1ST_FRAME,
-		.default_value =
-			V4L2_MPEG_VIDEO_HEADER_MODE_JOINED_WITH_1ST_FRAME,
+		/*
+		 * SEPARATE → firmware emits a CODECCONFIG SPS/PPS buffer.
+		 * JOINED (old default) prepends SPS/PPS to IDR without that
+		 * flag; A17 MPEG4Writer then fails "Missing codec specific data".
+		 */
+		.default_value = V4L2_MPEG_VIDEO_HEADER_MODE_SEPARATE,
 		.menu_skip_mask = ~(
 		(1 << V4L2_MPEG_VIDEO_HEADER_MODE_SEPARATE) |
 		(1 << V4L2_MPEG_VIDEO_HEADER_MODE_JOINED_WITH_1ST_FRAME)
 		),
+	},
+	{
+		.id = V4L2_CID_MPEG_VIDEO_PREPEND_SPSPPS_TO_IDR,
+		.name = "Prepend SPS/PPS to IDR",
+		.type = V4L2_CTRL_TYPE_BOOLEAN,
+		.minimum = V4L2_MPEG_MSM_VIDC_DISABLE,
+		.maximum = V4L2_MPEG_MSM_VIDC_ENABLE,
+		.default_value = V4L2_MPEG_MSM_VIDC_DISABLE,
+		.step = 1,
+		.menu_skip_mask = 0,
+		.qmenu = NULL,
 	},
 	{
 		.id = V4L2_CID_MPEG_VIDC_VIDEO_SECURE,
@@ -1882,6 +1897,15 @@ int msm_venc_s_ctrl(struct msm_vidc_inst *inst, struct v4l2_ctrl *ctrl)
 		}
 		pdata = &enable;
 		break;
+	case V4L2_CID_MPEG_VIDEO_PREPEND_SPSPPS_TO_IDR:
+		/*
+		 * Kona OMX uses this standard ctrl; same HFI property as
+		 * HEADER_MODE (enable = join SPS/PPS with sync frames).
+		 */
+		property_id = HAL_PARAM_VENC_SYNC_FRAME_SEQUENCE_HEADER;
+		enable.enable = !!ctrl->val;
+		pdata = &enable;
+		break;
 	case V4L2_CID_MPEG_VIDC_VIDEO_SECURE:
 		inst->flags |= VIDC_SECURE;
 		property_id = HAL_PARAM_SECURE;
@@ -2807,6 +2831,46 @@ static int msm_venc_set_csc(struct msm_vidc_inst *inst,
 	return rc;
 }
 
+/*
+ * Push HEADER_MODE / PREPEND_SPSPPS to firmware after OPEN. Ctrl defaults
+ * alone are not sent via s_ctrl; without this Venus keeps joining SPS/PPS
+ * into IDR and never sets V4L2_BUF_FLAG_CODECCONFIG.
+ */
+static int msm_venc_apply_seq_header_mode(struct msm_vidc_inst *inst)
+{
+	struct hfi_device *hdev;
+	struct v4l2_ctrl *hdr, *prepend;
+	struct hal_enable enable = {0};
+	int rc;
+
+	if (!inst || !inst->session || !inst->core || !inst->core->device)
+		return 0;
+
+	hdev = inst->core->device;
+	prepend = v4l2_ctrl_find(&inst->ctrl_handler,
+			V4L2_CID_MPEG_VIDEO_PREPEND_SPSPPS_TO_IDR);
+	hdr = v4l2_ctrl_find(&inst->ctrl_handler,
+			V4L2_CID_MPEG_VIDEO_HEADER_MODE);
+
+	if (prepend && prepend->val)
+		enable.enable = 1;
+	else if (hdr &&
+		 hdr->val == V4L2_MPEG_VIDEO_HEADER_MODE_JOINED_WITH_1ST_FRAME)
+		enable.enable = 1;
+	else
+		enable.enable = 0;
+
+	rc = call_hfi_op(hdev, session_set_property, (void *)inst->session,
+			HAL_PARAM_VENC_SYNC_FRAME_SEQUENCE_HEADER, &enable);
+	if (rc)
+		dprintk(VIDC_ERR,
+			"Failed to set sync-frame sequence header (%d)\n", rc);
+	else
+		dprintk(VIDC_DBG, "Sync-frame sequence header enable=%d\n",
+			enable.enable);
+	return rc;
+}
+
 int msm_venc_s_fmt(struct msm_vidc_inst *inst, struct v4l2_format *f)
 {
 	struct msm_vidc_format *fmt = NULL;
@@ -2850,6 +2914,10 @@ int msm_venc_s_fmt(struct msm_vidc_inst *inst, struct v4l2_format *f)
 			dprintk(VIDC_ERR, "Failed to open instance\n");
 			goto exit;
 		}
+
+		rc = msm_venc_apply_seq_header_mode(inst);
+		if (rc)
+			goto exit;
 
 		inst->prop.width[CAPTURE_PORT] = f->fmt.pix_mp.width;
 		inst->prop.height[CAPTURE_PORT] = f->fmt.pix_mp.height;
@@ -2949,6 +3017,10 @@ int msm_venc_s_fmt(struct msm_vidc_inst *inst, struct v4l2_format *f)
 			dprintk(VIDC_ERR, "Failed to open instance\n");
 			goto exit;
 		}
+
+		rc = msm_venc_apply_seq_header_mode(inst);
+		if (rc)
+			goto exit;
 
 		inst->prop.width[OUTPUT_PORT] = f->fmt.pix_mp.width;
 		inst->prop.height[OUTPUT_PORT] = f->fmt.pix_mp.height;
