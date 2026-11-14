@@ -1320,9 +1320,9 @@ static int cam_jpeg_init_devices(struct device_node *of_node,
 		child_dev_intf = (struct cam_hw_intf *)platform_get_drvdata(
 			child_pdev);
 		if (!child_dev_intf) {
-			CAM_ERR(CAM_JPEG, "no child device");
+			CAM_DBG(CAM_JPEG, "%s not probed yet, deferring", name);
 			of_node_put(child_node);
-			rc = -ENODEV;
+			rc = -EPROBE_DEFER;
 			goto compat_hw_name_failed;
 		}
 		CAM_DBG(CAM_JPEG, "child_intf %pK type %d id %d",
