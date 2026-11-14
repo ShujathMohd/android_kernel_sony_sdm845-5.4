@@ -192,7 +192,7 @@ static int cam_jpeg_dma_probe(struct platform_device *pdev)
 	return rc;
 
 error_reg_cpas:
-	rc = cam_soc_util_release_platform_resource(&jpeg_dma_dev->soc_info);
+	cam_soc_util_release_platform_resource(&jpeg_dma_dev->soc_info);
 error_init_soc:
 	mutex_destroy(&core_info->core_mutex);
 error_match_dev:
@@ -200,6 +200,7 @@ error_match_dev:
 error_alloc_core:
 	kfree(jpeg_dma_dev);
 error_alloc_dev:
+	platform_set_drvdata(pdev, NULL);
 	kfree(jpeg_dma_dev_intf);
 	return rc;
 }
