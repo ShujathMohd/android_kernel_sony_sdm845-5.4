@@ -11,6 +11,7 @@
  */
 
 #include <linux/debugfs.h>
+#include <linux/sched.h>
 #include <linux/videodev2.h>
 #include <linux/uaccess.h>
 
@@ -85,6 +86,7 @@ static int __cam_node_handle_acquire_dev(struct cam_node *node,
 			node->name);
 		goto free_ctx;
 	}
+	ctx->owner_tgid = task_tgid_nr(current);
 
 	return 0;
 free_ctx:
@@ -371,6 +373,16 @@ int cam_node_deinit(struct cam_node *node)
 	return 0;
 }
 
+static void cam_node_shutdown_ctx(struct cam_context *ctx)
+{
+	/* Release clears ctx->dev_hdl, destroy the handle it had. */
+	int32_t dev_hdl = ctx->dev_hdl;
+
+	cam_context_shutdown(ctx);
+	cam_destroy_device_hdl(dev_hdl);
+	cam_context_putref(ctx);
+}
+
 int cam_node_shutdown(struct cam_node *node)
 {
 	int i = 0;
@@ -379,16 +391,32 @@ int cam_node_shutdown(struct cam_node *node)
 		return -EINVAL;
 
 	for (i = 0; i < node->ctx_size; i++) {
-		if (node->ctx_list[i].dev_hdl >= 0) {
-			cam_context_shutdown(&(node->ctx_list[i]));
-			cam_destroy_device_hdl(node->ctx_list[i].dev_hdl);
-			cam_context_putref(&(node->ctx_list[i]));
-		}
+		if (node->ctx_list[i].dev_hdl >= 0)
+			cam_node_shutdown_ctx(&(node->ctx_list[i]));
 	}
 
 	if (node->hw_mgr_intf.hw_close)
 		node->hw_mgr_intf.hw_close(node->hw_mgr_intf.hw_mgr_priv,
 			NULL);
+
+	return 0;
+}
+
+int cam_node_shutdown_owner(struct cam_node *node, pid_t tgid)
+{
+	int i = 0;
+
+	if (!node)
+		return -EINVAL;
+
+	for (i = 0; i < node->ctx_size; i++) {
+		if (node->ctx_list[i].dev_hdl >= 0 &&
+			node->ctx_list[i].owner_tgid == tgid) {
+			CAM_INFO(CAM_CORE, "%s: releasing ctx %d of pid %d",
+				node->name, i, tgid);
+			cam_node_shutdown_ctx(&(node->ctx_list[i]));
+		}
+	}
 
 	return 0;
 }

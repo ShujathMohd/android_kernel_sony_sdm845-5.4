@@ -175,6 +175,7 @@ struct cam_ctx_ops {
  * @refcount:              Context object refcount
  * @node:                  The main node to which this context belongs
  * @sync_mutex:            mutex to sync with sync cb thread
+ * @owner_tgid:            Process that acquired the device on this context
  *
  */
 struct cam_context {
@@ -210,6 +211,7 @@ struct cam_context {
 	struct kref                  refcount;
 	void                        *node;
 	struct mutex                 sync_mutex;
+	pid_t                        owner_tgid;
 };
 
 /**

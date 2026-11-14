@@ -84,6 +84,18 @@ int cam_node_deinit(struct cam_node *node);
 int cam_node_shutdown(struct cam_node *node);
 
 /**
+ * cam_node_shutdown_owner()
+ *
+ * @brief:       Releases the contexts acquired by one process, leaving
+ *               contexts of other processes and the HW manager open.
+ *
+ * @node:                  Cam_node pointer
+ * @tgid:                  Process whose contexts are released
+ *
+ */
+int cam_node_shutdown_owner(struct cam_node *node, pid_t tgid);
+
+/**
  * cam_node_init()
  *
  * @brief:       Initialization function for the Node interface.

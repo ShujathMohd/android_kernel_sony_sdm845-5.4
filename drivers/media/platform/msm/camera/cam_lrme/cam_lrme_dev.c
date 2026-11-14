@@ -15,6 +15,7 @@
 #include <linux/slab.h>
 #include <linux/module.h>
 #include <linux/kernel.h>
+#include <linux/sched.h>
 
 #include "cam_subdev.h"
 #include "cam_node.h"
@@ -89,17 +90,23 @@ static int cam_lrme_dev_close(struct v4l2_subdev *sd,
 		return -ENODEV;
 	}
 
-	mutex_lock(&lrme_dev->lock);
-	lrme_dev->open_cnt--;
-	mutex_unlock(&lrme_dev->lock);
-
 	if (!node) {
 		CAM_ERR(CAM_LRME, "Node is NULL");
 		return -EINVAL;
 	}
 
+	/*
+	 * A restarted camera provider can open the node before the old,
+	 * killed one has closed it, so the count may not drop to zero here.
+	 * Release at least the contexts the closing process acquired.
+	 */
+	mutex_lock(&lrme_dev->lock);
+	lrme_dev->open_cnt--;
 	if (lrme_dev->open_cnt == 0)
 		cam_node_shutdown(node);
+	else
+		cam_node_shutdown_owner(node, task_tgid_nr(current));
+	mutex_unlock(&lrme_dev->lock);
 
 	return 0;
 }
