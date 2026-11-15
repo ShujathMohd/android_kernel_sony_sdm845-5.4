@@ -130,10 +130,12 @@ int cam_cdm_get_iommu_handle(char *identifier,
 	if ((!identifier) || (!cdm_handles))
 		return -EINVAL;
 
-	if (get_cdm_mgr_refcount()) {
-		CAM_ERR(CAM_CDM, "CDM intf mgr get refcount failed");
+	rc = get_cdm_mgr_refcount();
+	if (rc) {
+		CAM_ERR(CAM_CDM, "CDM intf mgr get refcount failed rc=%d", rc);
 		return rc;
 	}
+	rc = -EPERM;
 	CAM_DBG(CAM_CDM, "Looking for Iommu handle of %s", identifier);
 
 	for (i = 0; i < cdm_mgr.cdm_count; i++) {
@@ -171,10 +173,12 @@ int cam_cdm_acquire(struct cam_cdm_acquire_data *data)
 	if ((!data) || (!data->base_array_cnt))
 		return -EINVAL;
 
-	if (get_cdm_mgr_refcount()) {
-		CAM_ERR(CAM_CDM, "CDM intf mgr get refcount failed");
+	rc = get_cdm_mgr_refcount();
+	if (rc) {
+		CAM_ERR(CAM_CDM, "CDM intf mgr get refcount failed rc=%d", rc);
 		return rc;
 	}
+	rc = -EPERM;
 
 	if (data->id > CAM_CDM_HW_ANY) {
 		CAM_ERR(CAM_CDM,
