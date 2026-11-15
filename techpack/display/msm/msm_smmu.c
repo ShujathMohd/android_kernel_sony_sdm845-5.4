@@ -396,8 +396,18 @@ static struct device *msm_smmu_device_add(struct device *dev,
 
 	smmu->client = msm_smmu_get_smmu(compat);
 	if (IS_ERR_OR_NULL(smmu->client)) {
-		DRM_ERROR("unable to find domain %d compat: %s\n", domain,
-				compat);
+		/*
+		 * SDM845 DT provides rotator banks as qcom,smmu_sde_rot_*,
+		 * while the 5.4 MDP path looks up qcom,smmu_sde_nrt_*.
+		 * Missing NRT domains are expected; RT unsec/sec still work.
+		 */
+		if (domain == MSM_SMMU_DOMAIN_NRT_UNSECURE ||
+		    domain == MSM_SMMU_DOMAIN_NRT_SECURE)
+			DRM_DEBUG("optional domain %d compat %s not in DT\n",
+					domain, compat);
+		else
+			DRM_ERROR("unable to find domain %d compat: %s\n",
+					domain, compat);
 		return ERR_PTR(-ENODEV);
 	}
 

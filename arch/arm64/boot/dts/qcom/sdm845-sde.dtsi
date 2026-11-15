@@ -251,6 +251,11 @@
 		reg-names = "drv", "wrapper";
 		qcom,sde-rsc-version = <1>;
 
+		/* Same mins as mdss_mdp; sde_power_resource_init reads these. */
+		qcom,sde-min-core-ib-kbps = <2400000>;
+		qcom,sde-min-llcc-ib-kbps = <800000>;
+		qcom,sde-min-dram-ib-kbps = <800000>;
+
 		vdd-supply = <&mdss_core_gdsc>;
 		clocks = <&clock_dispcc DISP_CC_MDSS_RSCC_VSYNC_CLK>,
 			<&clock_dispcc DISP_CC_MDSS_RSCC_AHB_CLK>;
