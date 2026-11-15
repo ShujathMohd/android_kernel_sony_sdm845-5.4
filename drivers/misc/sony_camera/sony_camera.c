@@ -2438,7 +2438,7 @@ static long sony_camera_ioctl_common(struct file *file,
 		rc = sony_camera_power_down(data);
 		break;
 	case SONY_CAMERA_CMD_I2C_READ:
-		LOGI("sensor I2C read id=%d\n", data->id); // TODO: change LOGD
+		LOGD("sensor I2C read id=%d\n", data->id);
 		rc = copy_from_user(&setting,
 			(void __user *) parm, sizeof(setting));
 		if (rc < 0) {
