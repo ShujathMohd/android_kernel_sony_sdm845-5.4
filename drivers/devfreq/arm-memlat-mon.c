@@ -28,6 +28,7 @@
 #include <linux/mutex.h>
 #include <linux/cpu.h>
 #include <linux/spinlock.h>
+#include <linux/mm.h>
 
 enum common_ev_idx {
 	INST_IDX,
@@ -274,15 +275,28 @@ static unsigned long get_cnt(struct memlat_hwmon *hw)
 	return 0;
 }
 
-static void delete_event(struct event_data *event)
+/*
+ * Drop the pevent pointer so the idle path (which only reads under
+ * mon_active_lock) cannot observe it. Caller must release the returned
+ * event outside of atomic context — perf_event_release_kernel can sleep.
+ */
+static struct perf_event *detach_event(struct event_data *event)
 {
+	struct perf_event *pevent = event->pevent;
+
 	event->prev_count = 0;
 	event->last_delta = 0;
 	event->cached_total_count = 0;
-	if (event->pevent) {
-		perf_event_release_kernel(event->pevent);
-		event->pevent = NULL;
-	}
+	event->pevent = NULL;
+	return pevent;
+}
+
+static void delete_event(struct event_data *event)
+{
+	struct perf_event *pevent = detach_event(event);
+
+	if (pevent)
+		perf_event_release_kernel(pevent);
 }
 
 static struct perf_event_attr *alloc_attr(void)
@@ -308,6 +322,10 @@ static int set_event(struct event_data *ev, int cpu, unsigned int event_id,
 	if (!event_id)
 		return 0;
 
+	/* Replace any prior counter so we never leave a stale pevent. */
+	if (ev->pevent)
+		delete_event(ev);
+
 	attr->config = event_id;
 	pevent = perf_event_create_kernel_counter(attr, cpu, NULL, NULL, NULL);
 	if (IS_ERR(pevent))
@@ -317,6 +335,20 @@ static int set_event(struct event_data *ev, int cpu, unsigned int event_id,
 	perf_event_enable(pevent);
 
 	return 0;
+}
+
+/*
+ * Idle path must not call perf_event_read_local() on a freed or
+ * non-local counter. A bad pevent was observed as a low non-kernel
+ * address (counter value mistaken / UAF) right after enable-low-power.
+ */
+static bool memlat_pevent_local_ok(struct perf_event *pevent, int cpu)
+{
+	if (IS_ERR_OR_NULL(pevent) || !virt_addr_valid(pevent))
+		return false;
+	if (pevent->cpu != cpu)
+		return false;
+	return true;
 }
 
 static int init_common_evs(struct memlat_cpu_grp *cpu_grp,
@@ -344,13 +376,33 @@ static int init_common_evs(struct memlat_cpu_grp *cpu_grp,
 static void free_common_evs(struct memlat_cpu_grp *cpu_grp)
 {
 	unsigned int cpu, i;
+	struct perf_event *pending[NR_CPUS * NUM_COMMON_EVS];
+	unsigned int n_pending = 0;
+	unsigned long flags;
 
+	/*
+	 * Detach under mon_active_lock so idle cannot read a pevent we are
+	 * about to free; release outside the lock (may sleep).
+	 * Caller must NOT already hold mon_active_lock.
+	 */
+	spin_lock_irqsave(&cpu_grp->mon_active_lock, flags);
 	for_each_cpu(cpu, &cpu_grp->cpus) {
 		struct event_data *common_evs = to_common_evs(cpu_grp, cpu);
 
-		for (i = 0; i < NUM_COMMON_EVS; i++)
-			delete_event(&common_evs[i]);
+		for (i = 0; i < NUM_COMMON_EVS; i++) {
+			struct perf_event *pevent = detach_event(&common_evs[i]);
+
+			if (pevent) {
+				WARN_ON(n_pending >= ARRAY_SIZE(pending));
+				if (n_pending < ARRAY_SIZE(pending))
+					pending[n_pending++] = pevent;
+			}
+		}
 	}
+	spin_unlock_irqrestore(&cpu_grp->mon_active_lock, flags);
+
+	for (i = 0; i < n_pending; i++)
+		perf_event_release_kernel(pending[i]);
 }
 
 static void memlat_monitor_work(struct work_struct *work)
@@ -404,11 +456,15 @@ static int memlat_idle_read_events(unsigned int cpu)
 	if (!cpu_grp->num_active_mons)
 		goto exit;
 
+	if (!cpumask_test_cpu(cpu, &cpu_grp->cpus))
+		goto exit;
+
 	common_evs = to_common_evs(cpu_grp, cpu);
 	for (i = 0; i < NUM_COMMON_EVS; i++) {
-		if (common_evs[i].pevent)
-			ret = perf_event_read_local(common_evs[i].pevent,
-				&common_evs[i].cached_total_count, NULL, NULL);
+		if (!memlat_pevent_local_ok(common_evs[i].pevent, cpu))
+			continue;
+		ret = perf_event_read_local(common_evs[i].pevent,
+			&common_evs[i].cached_total_count, NULL, NULL);
 	}
 
 	for (i = 0; i < cpu_grp->num_mons; i++) {
@@ -419,8 +475,9 @@ static int memlat_idle_read_events(unsigned int cpu)
 		}
 
 		idx = cpu - cpumask_first(&mon->cpus);
-		if (mon->miss_ev[idx].pevent)
-			ret = perf_event_read_local(mon->miss_ev[idx].pevent,
+		if (!memlat_pevent_local_ok(mon->miss_ev[idx].pevent, cpu))
+			continue;
+		ret = perf_event_read_local(mon->miss_ev[idx].pevent,
 			&mon->miss_ev[idx].cached_total_count, NULL, NULL);
 	}
 exit:
@@ -437,6 +494,9 @@ static int memlat_hp_restart_events(unsigned int cpu, bool cpu_up)
 	int i, ret = 0;
 	unsigned int idx;
 	struct event_data *common_evs;
+	unsigned long flags;
+	struct perf_event *pending[NUM_COMMON_EVS + 8];
+	unsigned int n_pending = 0;
 
 	if (!attr)
 		return -ENOMEM;
@@ -445,8 +505,8 @@ static int memlat_hp_restart_events(unsigned int cpu, bool cpu_up)
 		goto exit;
 
 	common_evs = to_common_evs(cpu_grp, cpu);
-	for (i = 0; i < NUM_COMMON_EVS; i++) {
-		if (cpu_up) {
+	if (cpu_up) {
+		for (i = 0; i < NUM_COMMON_EVS; i++) {
 			ret = set_event(&common_evs[i], cpu,
 					cpu_grp->common_ev_ids[i], attr);
 			if (ret) {
@@ -454,29 +514,54 @@ static int memlat_hp_restart_events(unsigned int cpu, bool cpu_up)
 					cpu_grp->common_ev_ids[i], cpu, ret);
 				goto exit;
 			}
-		} else {
-			delete_event(&common_evs[i]);
 		}
-	}
 
-	for (i = 0; i < cpu_grp->num_mons; i++) {
-		mon = &cpu_grp->mons[i];
-		if (!mon->is_active || !mon->miss_ev ||
-				!cpumask_test_cpu(cpu, &mon->cpus))
-			continue;
+		for (i = 0; i < cpu_grp->num_mons; i++) {
+			mon = &cpu_grp->mons[i];
+			if (!mon->is_active || !mon->miss_ev ||
+					!cpumask_test_cpu(cpu, &mon->cpus))
+				continue;
 
-		idx = cpu - cpumask_first(&mon->cpus);
-		if (cpu_up) {
+			idx = cpu - cpumask_first(&mon->cpus);
 			ret = set_event(&mon->miss_ev[idx], cpu,
 							mon->miss_ev_id, attr);
 			if (ret) {
 				pr_err("event %d not set for cpu %d ret %d\n",
-					mon->miss_ev[idx], cpu, ret);
+					mon->miss_ev_id, cpu, ret);
 				goto exit;
 			}
-		} else {
-			delete_event(&mon->miss_ev[idx]);
 		}
+	} else {
+		/*
+		 * Detach under mon_active_lock so idle cannot UAF; release
+		 * after dropping the lock (perf_event_release_kernel sleeps).
+		 */
+		spin_lock_irqsave(&cpu_grp->mon_active_lock, flags);
+		for (i = 0; i < NUM_COMMON_EVS; i++) {
+			struct perf_event *pevent =
+				detach_event(&common_evs[i]);
+
+			if (pevent && n_pending < ARRAY_SIZE(pending))
+				pending[n_pending++] = pevent;
+		}
+
+		for (i = 0; i < cpu_grp->num_mons; i++) {
+			struct perf_event *pevent;
+
+			mon = &cpu_grp->mons[i];
+			if (!mon->is_active || !mon->miss_ev ||
+					!cpumask_test_cpu(cpu, &mon->cpus))
+				continue;
+
+			idx = cpu - cpumask_first(&mon->cpus);
+			pevent = detach_event(&mon->miss_ev[idx]);
+			if (pevent && n_pending < ARRAY_SIZE(pending))
+				pending[n_pending++] = pevent;
+		}
+		spin_unlock_irqrestore(&cpu_grp->mon_active_lock, flags);
+
+		for (i = 0; i < n_pending; i++)
+			perf_event_release_kernel(pending[i]);
 	}
 
 exit:
@@ -654,23 +739,36 @@ static void stop_hwmon(struct memlat_hwmon *hw)
 	struct memlat_mon *mon = to_mon(hw);
 	struct memlat_cpu_grp *cpu_grp = mon->cpu_grp;
 	unsigned long flags;
+	bool free_common;
+	struct perf_event *pending[NR_CPUS * 3];
+	unsigned int n_pending = 0, i;
 
 	mutex_lock(&cpu_grp->mons_lock);
 	spin_lock_irqsave(&cpu_grp->mon_active_lock, flags);
 	mon->is_active = false;
 	cpu_grp->num_active_mons--;
-	spin_unlock_irqrestore(&cpu_grp->mon_active_lock, flags);
+	free_common = !cpu_grp->num_active_mons;
 
 	for_each_cpu(cpu, &mon->cpus) {
 		unsigned int idx = cpu - cpumask_first(&mon->cpus);
 		struct dev_stats *devstats = to_devstats(mon, cpu);
 
 		if (mon->miss_ev) {
-			delete_event(&mon->miss_ev[idx]);
-			if (mon->wb_ev)
-				delete_event(&mon->wb_ev[idx]);
-			if (mon->access_ev)
-				delete_event(&mon->access_ev[idx]);
+			struct perf_event *pevent;
+
+			pevent = detach_event(&mon->miss_ev[idx]);
+			if (pevent && n_pending < ARRAY_SIZE(pending))
+				pending[n_pending++] = pevent;
+			if (mon->wb_ev) {
+				pevent = detach_event(&mon->wb_ev[idx]);
+				if (pevent && n_pending < ARRAY_SIZE(pending))
+					pending[n_pending++] = pevent;
+			}
+			if (mon->access_ev) {
+				pevent = detach_event(&mon->access_ev[idx]);
+				if (pevent && n_pending < ARRAY_SIZE(pending))
+					pending[n_pending++] = pevent;
+			}
 		}
 		devstats->inst_count = 0;
 		devstats->mem_count = 0;
@@ -678,8 +776,12 @@ static void stop_hwmon(struct memlat_hwmon *hw)
 		devstats->stall_pct = 0;
 		devstats->wb_pct = 0;
 	}
+	spin_unlock_irqrestore(&cpu_grp->mon_active_lock, flags);
 
-	if (!cpu_grp->num_active_mons) {
+	for (i = 0; i < n_pending; i++)
+		perf_event_release_kernel(pending[i]);
+
+	if (free_common) {
 		cancel_delayed_work(&cpu_grp->work);
 		free_common_evs(cpu_grp);
 		mutex_lock(&notify_lock);
