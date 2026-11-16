@@ -2362,27 +2362,24 @@ int msm_venc_set_priority(struct msm_vidc_inst *inst)
 
 int msm_venc_set_operating_rate(struct msm_vidc_inst *inst)
 {
-	int rc = 0;
-	struct hfi_device *hdev;
-	struct hfi_operating_rate op_rate;
-
 	if (!inst || !inst->core) {
 		d_vpr_e("%s: invalid params %pK\n", __func__, inst);
 		return -EINVAL;
 	}
 
-	hdev = inst->core->device;
-	op_rate.operating_rate = inst->clk_data.operating_rate;
-
-	s_vpr_h(inst->sid, "%s: %d\n", __func__, op_rate.operating_rate >> 16);
-	rc = call_hfi_op(hdev, session_set_property, inst->session,
-		HFI_PROPERTY_CONFIG_OPERATING_RATE, &op_rate, sizeof(op_rate));
-	if (rc) {
-		s_vpr_e(inst->sid, "%s: set property failed\n", __func__);
-		return rc;
-	}
-
-	return rc;
+	/*
+	 * Host-only operating rate (Tama / SDM845).
+	 *
+	 * CAF 5.4 sends HFI_PROPERTY_CONFIG_OPERATING_RATE (0x2003) to Venus.
+	 * SDM845 Venus FW rejects it with HFI_ERR_SESSION_UNSUPPORTED_PROPERTY
+	 * (0x1007) and aborts the session — Intelligent Active sets
+	 * MediaCodec "operating-rate"=120 and bricks encode (0-byte MOV).
+	 * Stock 4.9 never programmed this property; it only kept
+	 * clk_data.operating_rate for clock scaling. Do the same here.
+	 */
+	s_vpr_h(inst->sid, "%s: %d (host-only, skip HFI CONFIG_OPERATING_RATE)\n",
+		__func__, inst->clk_data.operating_rate >> 16);
+	return 0;
 }
 
 int msm_venc_set_profile_level(struct msm_vidc_inst *inst)
