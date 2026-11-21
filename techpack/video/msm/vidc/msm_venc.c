@@ -2382,11 +2382,92 @@ int msm_venc_set_operating_rate(struct msm_vidc_inst *inst)
 	return 0;
 }
 
+/*
+ * SystemUI screenrecord (stock) only maps AVC levels through 4.2, and
+ * HEVC high-quality uses HighTierLevel41. Tall panels (1080x2160) need
+ * more macroblocks/luma samples than those MaxFS/MaxLumaPS allow, so
+ * Venus emits a non-conformant stream (status-bar snow). Overlaying
+ * config_screenRecorderAVCProfileLevel=5.1 does nothing without Java
+ * mapping — bump the HFI level here when the frame exceeds the limit.
+ */
+static u32 msm_venc_h264_level_for_mbpf(u32 mbpf, u32 level)
+{
+	static const struct {
+		u32 level;
+		u32 max_fs;
+	} table[] = {
+		{ HFI_H264_LEVEL_1,  99 },
+		{ HFI_H264_LEVEL_1b, 99 },
+		{ HFI_H264_LEVEL_11, 396 },
+		{ HFI_H264_LEVEL_12, 396 },
+		{ HFI_H264_LEVEL_13, 396 },
+		{ HFI_H264_LEVEL_2,  396 },
+		{ HFI_H264_LEVEL_21, 792 },
+		{ HFI_H264_LEVEL_22, 1620 },
+		{ HFI_H264_LEVEL_3,  1620 },
+		{ HFI_H264_LEVEL_31, 3600 },
+		{ HFI_H264_LEVEL_32, 5120 },
+		{ HFI_H264_LEVEL_4,  8192 },
+		{ HFI_H264_LEVEL_41, 8192 },
+		{ HFI_H264_LEVEL_42, 8704 },
+		{ HFI_H264_LEVEL_5,  22080 },
+		{ HFI_H264_LEVEL_51, 36864 },
+		{ HFI_H264_LEVEL_52, 36864 },
+		{ HFI_H264_LEVEL_6,  139264 },
+		{ HFI_H264_LEVEL_61, 139264 },
+		{ HFI_H264_LEVEL_62, 139264 },
+	};
+	u32 i, max_fs = 0;
+
+	for (i = 0; i < ARRAY_SIZE(table); i++) {
+		if (table[i].level == level)
+			max_fs = table[i].max_fs;
+		if (table[i].max_fs >= mbpf && table[i].level >= level)
+			return table[i].level;
+	}
+	if (max_fs && mbpf > max_fs)
+		return HFI_H264_LEVEL_51;
+	return level;
+}
+
+static u32 msm_venc_hevc_level_for_luma(u32 luma, u32 level)
+{
+	u32 tier = level & 0xf0000000;
+	u32 base = level & ~0xf0000000;
+	static const struct {
+		u32 level;
+		u32 max_luma;
+	} table[] = {
+		{ HFI_HEVC_LEVEL_1,  36864 },
+		{ HFI_HEVC_LEVEL_2,  122880 },
+		{ HFI_HEVC_LEVEL_21, 245760 },
+		{ HFI_HEVC_LEVEL_3,  552960 },
+		{ HFI_HEVC_LEVEL_31, 983040 },
+		{ HFI_HEVC_LEVEL_4,  2228224 },
+		{ HFI_HEVC_LEVEL_41, 2228224 },
+		{ HFI_HEVC_LEVEL_5,  8912896 },
+		{ HFI_HEVC_LEVEL_51, 8912896 },
+		{ HFI_HEVC_LEVEL_52, 8912896 },
+		{ HFI_HEVC_LEVEL_6,  35651584 },
+		{ HFI_HEVC_LEVEL_61, 35651584 },
+		{ HFI_HEVC_LEVEL_62, 35651584 },
+	};
+	u32 i;
+
+	for (i = 0; i < ARRAY_SIZE(table); i++) {
+		if (table[i].max_luma >= luma && table[i].level >= base)
+			return table[i].level | tier;
+	}
+	return HFI_HEVC_LEVEL_5 | tier;
+}
+
 int msm_venc_set_profile_level(struct msm_vidc_inst *inst)
 {
 	int rc = 0;
 	struct hfi_device *hdev;
 	struct hfi_profile_level profile_level;
+	struct v4l2_format *f;
+	u32 width, height, mbpf, luma, bumped;
 
 	if (!inst || !inst->core) {
 		d_vpr_e("%s: invalid params %pK\n", __func__, inst);
@@ -2399,6 +2480,32 @@ int msm_venc_set_profile_level(struct msm_vidc_inst *inst)
 			__func__);
 		return -EINVAL;
 	}
+
+	f = &inst->fmts[INPUT_PORT].v4l2_fmt;
+	width = f->fmt.pix_mp.width;
+	height = f->fmt.pix_mp.height;
+	mbpf = NUM_MBS_PER_FRAME(height, width);
+	luma = width * height;
+
+	if (get_v4l2_codec(inst) == V4L2_PIX_FMT_H264) {
+		bumped = msm_venc_h264_level_for_mbpf(mbpf, inst->level);
+		if (bumped != inst->level) {
+			s_vpr_h(inst->sid,
+				"%s: raise H264 level %#x->%#x for %ux%u (%u MBs)\n",
+				__func__, inst->level, bumped, width, height,
+				mbpf);
+			inst->level = bumped;
+		}
+	} else if (get_v4l2_codec(inst) == V4L2_PIX_FMT_HEVC) {
+		bumped = msm_venc_hevc_level_for_luma(luma, inst->level);
+		if (bumped != inst->level) {
+			s_vpr_h(inst->sid,
+				"%s: raise HEVC level %#x->%#x for %ux%u\n",
+				__func__, inst->level, bumped, width, height);
+			inst->level = bumped;
+		}
+	}
+
 	profile_level.profile = inst->profile;
 	profile_level.level = inst->level;
 

@@ -1439,6 +1439,180 @@ static struct v4l2_ctrl *get_ctrl_from_cluster(int id,
 	return NULL;
 }
 
+/*
+ * SystemUI screenrecord only maps AVC through Level 4.2 / HEVC HighTier 4.1.
+ * Tall panels (1080x2160) exceed those MaxFS/MaxLumaPS limits; bump the HAL
+ * level before it reaches Venus (SDM845 uses msm_legacy, not msm/).
+ */
+static void msm_venc_get_frame_wh(struct msm_vidc_inst *inst, u32 *w, u32 *h)
+{
+	*w = inst->prop.width[CAPTURE_PORT];
+	*h = inst->prop.height[CAPTURE_PORT];
+	if (!*w || !*h) {
+		*w = inst->prop.width[OUTPUT_PORT];
+		*h = inst->prop.height[OUTPUT_PORT];
+	}
+}
+
+static u32 msm_venc_h264_level_for_mbpf(u32 mbpf, u32 level)
+{
+	static const struct {
+		u32 level;
+		u32 max_fs;
+	} table[] = {
+		{ HAL_H264_LEVEL_1,  99 },
+		{ HAL_H264_LEVEL_1b, 99 },
+		{ HAL_H264_LEVEL_11, 396 },
+		{ HAL_H264_LEVEL_12, 396 },
+		{ HAL_H264_LEVEL_13, 396 },
+		{ HAL_H264_LEVEL_2,  396 },
+		{ HAL_H264_LEVEL_21, 792 },
+		{ HAL_H264_LEVEL_22, 1620 },
+		{ HAL_H264_LEVEL_3,  1620 },
+		{ HAL_H264_LEVEL_31, 3600 },
+		{ HAL_H264_LEVEL_32, 5120 },
+		{ HAL_H264_LEVEL_4,  8192 },
+		{ HAL_H264_LEVEL_41, 8192 },
+		{ HAL_H264_LEVEL_42, 8704 },
+		{ HAL_H264_LEVEL_5,  22080 },
+		{ HAL_H264_LEVEL_51, 36864 },
+		{ HAL_H264_LEVEL_52, 36864 },
+		{ HAL_H264_LEVEL_6,  139264 },
+		{ HAL_H264_LEVEL_61, 139264 },
+		{ HAL_H264_LEVEL_62, 139264 },
+	};
+	u32 i;
+
+	for (i = 0; i < ARRAY_SIZE(table); i++) {
+		if (table[i].max_fs >= mbpf && table[i].level >= level)
+			return table[i].level;
+	}
+	return HAL_H264_LEVEL_51;
+}
+
+static u32 msm_venc_hevc_level_for_luma(u32 luma, u32 level)
+{
+	u32 tier = level & 0xf0000000;
+	u32 base = level & ~0xf0000000;
+	static const struct {
+		u32 level;
+		u32 max_luma;
+	} table[] = {
+		{ 0x00000001, 36864 },
+		{ 0x00000002, 122880 },
+		{ 0x00000004, 245760 },
+		{ 0x00000008, 552960 },
+		{ 0x00000010, 983040 },
+		{ 0x00000020, 2228224 },
+		{ 0x00000040, 2228224 },
+		{ 0x00000080, 8912896 },
+		{ 0x00000100, 8912896 },
+		{ 0x00000200, 8912896 },
+		{ 0x00000400, 35651584 },
+		{ 0x00000800, 35651584 },
+		{ 0x00001000, 35651584 },
+	};
+	u32 i;
+
+	for (i = 0; i < ARRAY_SIZE(table); i++) {
+		if (table[i].max_luma >= luma && table[i].level >= base)
+			return table[i].level | tier;
+	}
+	return (0x00000080) | tier;
+}
+
+static void msm_venc_raise_profile_level(struct msm_vidc_inst *inst,
+		struct hal_profile_level *pl, bool hevc)
+{
+	u32 width, height, mbpf, luma, bumped;
+
+	msm_venc_get_frame_wh(inst, &width, &height);
+	if (!width || !height)
+		return;
+
+	mbpf = NUM_MBS_PER_FRAME(height, width);
+	luma = width * height;
+
+	if (!hevc) {
+		bumped = msm_venc_h264_level_for_mbpf(mbpf, pl->level);
+		if (bumped != pl->level) {
+			dprintk(VIDC_INFO,
+				"raise H264 level %#x->%#x for %ux%u (%u MBs)\n",
+				pl->level, bumped, width, height, mbpf);
+			pl->level = bumped;
+		}
+	} else {
+		bumped = msm_venc_hevc_level_for_luma(luma, pl->level);
+		if (bumped != pl->level) {
+			dprintk(VIDC_INFO,
+				"raise HEVC level %#x->%#x for %ux%u\n",
+				pl->level, bumped, width, height);
+			pl->level = bumped;
+		}
+	}
+}
+
+/* Screenrecord sets profile/level before setVideoSize — re-push after s_fmt. */
+static void msm_venc_reapply_raised_level(struct msm_vidc_inst *inst)
+{
+	struct hfi_device *hdev;
+	struct v4l2_ctrl *prof, *level, *tier;
+	struct hal_profile_level profile_level;
+	u32 fourcc;
+	int rc;
+
+	if (!inst || !inst->core || !inst->session)
+		return;
+
+	hdev = inst->core->device;
+	fourcc = inst->fmts[CAPTURE_PORT].fourcc;
+
+	if (fourcc == V4L2_PIX_FMT_H264) {
+		prof = v4l2_ctrl_find(&inst->ctrl_handler,
+				V4L2_CID_MPEG_VIDEO_H264_PROFILE);
+		level = v4l2_ctrl_find(&inst->ctrl_handler,
+				V4L2_CID_MPEG_VIDEO_H264_LEVEL);
+		if (!prof || !level)
+			return;
+		profile_level.profile = msm_comm_v4l2_to_hal(
+				V4L2_CID_MPEG_VIDEO_H264_PROFILE, prof->val);
+		profile_level.level = msm_comm_v4l2_to_hal(
+				V4L2_CID_MPEG_VIDEO_H264_LEVEL, level->val);
+		msm_venc_raise_profile_level(inst, &profile_level, false);
+		level->val = msm_comm_hal_to_v4l2(
+				V4L2_CID_MPEG_VIDEO_H264_LEVEL,
+				profile_level.level);
+	} else if (fourcc == V4L2_PIX_FMT_HEVC) {
+		prof = v4l2_ctrl_find(&inst->ctrl_handler,
+				V4L2_CID_MPEG_VIDEO_HEVC_PROFILE);
+		level = v4l2_ctrl_find(&inst->ctrl_handler,
+				V4L2_CID_MPEG_VIDEO_HEVC_LEVEL);
+		tier = v4l2_ctrl_find(&inst->ctrl_handler,
+				V4L2_CID_MPEG_VIDEO_HEVC_TIER);
+		if (!prof || !level || !tier)
+			return;
+		profile_level.profile = msm_comm_v4l2_to_hal(
+				V4L2_CID_MPEG_VIDEO_HEVC_PROFILE, prof->val);
+		profile_level.level = msm_comm_v4l2_to_hal(
+				V4L2_CID_MPEG_VIDEO_HEVC_LEVEL, level->val);
+		if (tier->val == V4L2_MPEG_VIDEO_HEVC_TIER_MAIN)
+			profile_level.level =
+				(profile_level.level & 0x0fffffff) | 0x10000000;
+		msm_venc_raise_profile_level(inst, &profile_level, true);
+		level->val = msm_comm_hal_to_v4l2(
+				V4L2_CID_MPEG_VIDEO_HEVC_LEVEL,
+				profile_level.level & ~0xf0000000);
+	} else {
+		return;
+	}
+
+	rc = call_hfi_op(hdev, session_set_property, (void *)inst->session,
+			HAL_PARAM_PROFILE_LEVEL_CURRENT, &profile_level);
+	if (rc)
+		dprintk(VIDC_ERR, "%s: set profile/level failed %d\n",
+			__func__, rc);
+}
+
 int msm_venc_s_ctrl(struct msm_vidc_inst *inst, struct v4l2_ctrl *ctrl)
 {
 	int rc = 0;
@@ -1719,6 +1893,10 @@ int msm_venc_s_ctrl(struct msm_vidc_inst *inst, struct v4l2_ctrl *ctrl)
 		profile_level.level = msm_comm_v4l2_to_hal(
 				V4L2_CID_MPEG_VIDEO_H264_LEVEL,
 				temp_ctrl->val);
+		msm_venc_raise_profile_level(inst, &profile_level, false);
+		temp_ctrl->val = msm_comm_hal_to_v4l2(
+				V4L2_CID_MPEG_VIDEO_H264_LEVEL,
+				profile_level.level);
 		pdata = &profile_level;
 		dprintk(VIDC_DBG, "\nprofile: %d\n",
 			   profile_level.profile);
@@ -1732,6 +1910,10 @@ int msm_venc_s_ctrl(struct msm_vidc_inst *inst, struct v4l2_ctrl *ctrl)
 		profile_level.profile = msm_comm_v4l2_to_hal(
 				V4L2_CID_MPEG_VIDEO_H264_PROFILE,
 				temp_ctrl->val);
+		msm_venc_raise_profile_level(inst, &profile_level, false);
+		ctrl->val = msm_comm_hal_to_v4l2(
+				V4L2_CID_MPEG_VIDEO_H264_LEVEL,
+				profile_level.level);
 		pdata = &profile_level;
 		dprintk(VIDC_DBG, "\nLevel: %d\n",
 			   profile_level.level);
@@ -1759,6 +1941,10 @@ int msm_venc_s_ctrl(struct msm_vidc_inst *inst, struct v4l2_ctrl *ctrl)
 		if (tier_ctrl->val == V4L2_MPEG_VIDEO_HEVC_TIER_MAIN)
 			profile_level.level = (profile_level.level & 0x0fffffff) |
 				0x10000000;
+		msm_venc_raise_profile_level(inst, &profile_level, true);
+		temp_ctrl->val = msm_comm_hal_to_v4l2(
+				V4L2_CID_MPEG_VIDEO_HEVC_LEVEL,
+				profile_level.level & ~0xf0000000);
 		pdata = &profile_level;
 		inst->profile = profile_level.profile;
 		break;
@@ -1791,6 +1977,10 @@ int msm_venc_s_ctrl(struct msm_vidc_inst *inst, struct v4l2_ctrl *ctrl)
 		if (tier_ctrl->val == V4L2_MPEG_VIDEO_HEVC_TIER_MAIN)
 			profile_level.level = (profile_level.level & 0x0fffffff) |
 				0x10000000;
+		msm_venc_raise_profile_level(inst, &profile_level, true);
+		level_ctrl->val = msm_comm_hal_to_v4l2(
+				V4L2_CID_MPEG_VIDEO_HEVC_LEVEL,
+				profile_level.level & ~0xf0000000);
 		pdata = &profile_level;
 		break;
 	case V4L2_CID_MPEG_VIDC_VIDEO_HEVC_TIER_LEVEL:
@@ -3038,6 +3228,8 @@ int msm_venc_s_fmt(struct msm_vidc_inst *inst, struct v4l2_format *f)
 				"Failed to set framesize for CAPTURE port\n");
 			goto exit;
 		}
+		/* Level may have been programmed before size was known. */
+		msm_venc_reapply_raised_level(inst);
 
 		/*
 		 * Kona OMX sets OUTPUT before CAPTURE. INPUT FRAME_SIZE was
