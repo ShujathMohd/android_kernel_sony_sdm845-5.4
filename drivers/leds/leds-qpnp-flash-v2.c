@@ -1889,10 +1889,77 @@ static ssize_t qpnp_flash_led_max_current_show(struct device *dev,
 	return snprintf(buf, PAGE_SIZE, "%d\n", max_current);
 }
 
+/*
+ * Sony libcameralight (msm_flash_v2) reads switch fault_status before torch
+ * on/off. Stock 4.9 qpnp-flash-v2 exported it; CAF 5.4 dropped it → setTorchMode
+ * fails with "unable open file .../fault_status" → Too many users (-87).
+ */
+static ssize_t qpnp_flash_led_fault_status_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct flash_switch_data *snode;
+	struct led_classdev *led_cdev = dev_get_drvdata(dev);
+	struct qpnp_flash_led *led;
+	int rc;
+	unsigned int val;
+
+	snode = container_of(led_cdev, struct flash_switch_data, cdev);
+	led = dev_get_drvdata(&snode->pdev->dev);
+
+	rc = regmap_read(led->regmap,
+			FLASH_LED_REG_LED_STATUS1(led->base), &val);
+	if (rc) {
+		pr_err("Unable to read fault status rc(%d)\n", rc);
+		return rc;
+	}
+	return scnprintf(buf, PAGE_SIZE, "%d\n", val);
+}
+
 /* sysfs attributes exported by flash_led */
 static struct device_attribute qpnp_flash_led_attrs[] = {
 	__ATTR(max_current, 0664, qpnp_flash_led_max_current_show, NULL),
 	__ATTR(enable, 0664, NULL, qpnp_flash_led_prepare_store),
+	__ATTR(fault_status, 0440, qpnp_flash_led_fault_status_show, NULL),
+};
+
+/* Sony libcameralight writes torch/flash ires_ua before turnon (stock sysfs). */
+static ssize_t qpnp_flash_led_ires_ua_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct flash_node_data *flash_node;
+	struct led_classdev *led_cdev = dev_get_drvdata(dev);
+
+	flash_node = container_of(led_cdev, struct flash_node_data, cdev);
+
+	return scnprintf(buf, PAGE_SIZE, "%d\n", flash_node->ires_ua);
+}
+
+static ssize_t qpnp_flash_led_ires_ua_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct flash_node_data *flash_node;
+	struct led_classdev *led_cdev = dev_get_drvdata(dev);
+	ssize_t ret;
+	unsigned long state;
+
+	flash_node = container_of(led_cdev, struct flash_node_data, cdev);
+
+	ret = kstrtoul(buf, 10, &state);
+	if (ret)
+		return ret;
+
+	flash_node->default_ires_ua = flash_node->ires_ua = state;
+	flash_node->default_ires_idx = flash_node->ires_idx =
+			FLASH_LED_IRES_BASE -
+			(flash_node->ires_ua - FLASH_LED_IRES_MIN_UA) /
+			FLASH_LED_IRES_DIVISOR;
+
+	return count;
+}
+
+static struct device_attribute qpnp_flash_fnode_attrs[] = {
+	__ATTR(ires_ua, 0664, qpnp_flash_led_ires_ua_show,
+				qpnp_flash_led_ires_ua_store),
 };
 
 /* irq handler */
@@ -3075,6 +3142,18 @@ static int qpnp_flash_led_probe(struct platform_device *pdev)
 		goto error_switch_register;
 	}
 
+	for (i = 0; i < led->num_fnodes; i++) {
+		for (j = 0; j < ARRAY_SIZE(qpnp_flash_fnode_attrs); j++) {
+			rc = sysfs_create_file(&led->fnode[i].cdev.dev->kobj,
+					&qpnp_flash_fnode_attrs[j].attr);
+			if (rc < 0) {
+				pr_err("fnode sysfs creation failed, rc=%d\n",
+					rc);
+				goto sysfs_fnode_fail;
+			}
+		}
+	}
+
 	for (i = 0; i < led->num_snodes; i++) {
 		for (j = 0; j < ARRAY_SIZE(qpnp_flash_led_attrs); j++) {
 			rc = sysfs_create_file(&led->snode[i].cdev.dev->kobj,
@@ -3099,6 +3178,18 @@ sysfs_fail:
 		for (j = 0; j < ARRAY_SIZE(qpnp_flash_led_attrs); j++)
 			sysfs_remove_file(&led->snode[i].cdev.dev->kobj,
 					&qpnp_flash_led_attrs[j].attr);
+	}
+	i = led->num_fnodes;
+	j = ARRAY_SIZE(qpnp_flash_fnode_attrs);
+sysfs_fnode_fail:
+	for (--j; j >= 0; j--)
+		sysfs_remove_file(&led->fnode[i].cdev.dev->kobj,
+				&qpnp_flash_fnode_attrs[j].attr);
+
+	for (--i; i >= 0; i--) {
+		for (j = 0; j < ARRAY_SIZE(qpnp_flash_fnode_attrs); j++)
+			sysfs_remove_file(&led->fnode[i].cdev.dev->kobj,
+					&qpnp_flash_fnode_attrs[j].attr);
 	}
 
 	i = led->num_snodes;
@@ -3130,6 +3221,12 @@ static int qpnp_flash_led_remove(struct platform_device *pdev)
 
 	while (i > 0)
 		led_classdev_unregister(&led->snode[--i].cdev);
+
+	for (i = 0; i < led->num_fnodes; i++) {
+		for (j = 0; j < ARRAY_SIZE(qpnp_flash_fnode_attrs); j++)
+			sysfs_remove_file(&led->fnode[i].cdev.dev->kobj,
+					&qpnp_flash_fnode_attrs[j].attr);
+	}
 
 	i = led->num_fnodes;
 	while (i > 0)
