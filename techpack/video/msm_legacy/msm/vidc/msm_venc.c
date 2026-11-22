@@ -1618,7 +1618,6 @@ int msm_venc_s_ctrl(struct msm_vidc_inst *inst, struct v4l2_ctrl *ctrl)
 	int rc = 0;
 	struct hal_request_iframe request_iframe;
 	struct hal_bitrate bitrate;
-	struct hal_operating_rate operating_rate;
 	struct hal_profile_level profile_level;
 	enum hal_h264_entropy h264_entropy;
 	struct hal_intra_period intra_period;
@@ -1847,12 +1846,21 @@ int msm_venc_s_ctrl(struct msm_vidc_inst *inst, struct v4l2_ctrl *ctrl)
 	}
 	case V4L2_CID_MPEG_VIDEO_BITRATE:
 	{
+		u32 br = ctrl->val;
+
+		/*
+		 * MediaCodec capability probes can leave bitrate unset (0).
+		 * SDM845 Venus asserts (venus_venc_host_driver.c:4157) and
+		 * SYS_ERROR-reloads the FW — clamp to the control default.
+		 */
+		if (!br)
+			br = DEFAULT_BIT_RATE;
 		property_id = HAL_CONFIG_VENC_TARGET_BITRATE;
-		bitrate.bit_rate = ctrl->val;
+		bitrate.bit_rate = br;
 		bitrate.layer_id = MSM_VIDC_ALL_LAYER_ID;
 		pdata = &bitrate;
-		inst->clk_data.bitrate = ctrl->val;
-		inst->prop.bitrate = ctrl->val;
+		inst->clk_data.bitrate = br;
+		inst->prop.bitrate = br;
 		break;
 	}
 	case V4L2_CID_MPEG_VIDEO_BITRATE_PEAK:
@@ -2459,10 +2467,12 @@ int msm_venc_s_ctrl(struct msm_vidc_inst *inst, struct v4l2_ctrl *ctrl)
 				ctrl->val >> 16);
 			inst->clk_data.operating_rate = ctrl->val;
 			inst->clk_data.turbo_mode = false;
-			property_id = HAL_CONFIG_OPERATING_RATE;
-			operating_rate.operating_rate =
-				inst->clk_data.operating_rate;
-			pdata = &operating_rate;
+			/*
+			 * Host-only on SDM845 (msm_legacy is SDM845-only).
+			 * Venus FW rejects HAL_CONFIG_OPERATING_RATE and aborts
+			 * the session (Intelligent Active / operating-rate=120).
+			 * Keep clk_data for host clock scaling; do not program HFI.
+			 */
 		}
 		break;
 	case V4L2_CID_MPEG_VIDC_VIDEO_VENC_BITRATE_TYPE:
@@ -2987,6 +2997,8 @@ int msm_venc_inst_init(struct msm_vidc_inst *inst)
 	inst->buffer_mode_set[OUTPUT_PORT] = HAL_BUFFER_MODE_DYNAMIC;
 	inst->buffer_mode_set[CAPTURE_PORT] = HAL_BUFFER_MODE_STATIC;
 	inst->prop.fps = DEFAULT_FPS;
+	inst->prop.bitrate = DEFAULT_BIT_RATE;
+	inst->clk_data.bitrate = DEFAULT_BIT_RATE;
 	inst->capability.pixelprocess_capabilities = 0;
 	/* To start with, both ports are 1 plane each */
 	inst->bufq[OUTPUT_PORT].num_planes = 1;
