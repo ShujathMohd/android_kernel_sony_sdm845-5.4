@@ -413,6 +413,7 @@ config ARCH_SA2150P
 config ARCH_SONY_TAMA
 	bool "Sony Mobile Tama platform"
 	depends on ARCH_SDM845
+	select V4L2_MEM2MEM_DEV
 	help
 	  Support for the SONY Mobile Tama platform
 	  which is based on QCOM SDM845 chipset.
