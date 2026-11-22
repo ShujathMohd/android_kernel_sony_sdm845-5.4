@@ -2610,7 +2610,7 @@ static int prd_print_os_rawdata(struct siw_hal_prd_data *prd, u8 type)
 	int os_buf_size = ctrl->m2_row_col_buf_size;
 	int col_size = 0;
 	char *log_buf = prd->log_buf;
-	u16 short_temp_buf[os_buf_size];
+	u16 *short_temp_buf = NULL;
 
 	memset(prd->buf_write, 0, PRD_BUF_SIZE);
 
@@ -2643,15 +2643,21 @@ static int prd_print_os_rawdata(struct siw_hal_prd_data *prd, u8 type)
 	/*
 	 * short data replace algorithm
 	 */
-	if(type == SHORT_NODE_TEST) {
-		memcpy(short_temp_buf, os_buf, sizeof(short_temp_buf));
-		memset(os_buf, 0, os_buf_size);
+	if (type == SHORT_NODE_TEST) {
+		short_temp_buf = kcalloc(os_buf_size, sizeof(*short_temp_buf),
+					 GFP_KERNEL);
+		if (!short_temp_buf)
+			return -ENOMEM;
+		memcpy(short_temp_buf, os_buf,
+		       os_buf_size * sizeof(*short_temp_buf));
+		memset(os_buf, 0, os_buf_size * sizeof(*os_buf));
 
 		for (i = 0; i < col_size; i++) {
 			for (j = 0; j < param->row; j++) {
 				os_buf[j * col_size + i] = short_temp_buf[i*param->row + j];
 			}
 		}
+		kfree(short_temp_buf);
 	}
 
 	for (i = 0; i < param->row; i++) {
@@ -5652,10 +5658,10 @@ skip_show_set_lpwg_sd:
 	upper = sd_param->last_val[1];
 	if ((type >=0) && (type < UX_INVALID)) {
 		if (param->sd_test_flag & (1<<type)) {
-			valid |= !!(1<<type);
+			valid |= ((1 << type) != 0);
 		}
 		if (param->lpwg_sd_test_flag & (1<<type)) {
-			valid |= !!(1<<type);
+			valid |= ((1 << type) != 0);
 		}
 	}
 
@@ -5756,10 +5762,10 @@ static ssize_t prd_store_set_sd(struct device *dev,
 
 	if ((type >=0) && (type < UX_INVALID)) {
 		if (param->sd_test_flag & (1<<type)) {
-			valid |= !!(1<<type);
+			valid |= ((1 << type) != 0);
 		}
 		if (param->lpwg_sd_test_flag & (1<<type)) {
-			valid |= !!(1<<type);
+			valid |= ((1 << type) != 0);
 		}
 	}
 

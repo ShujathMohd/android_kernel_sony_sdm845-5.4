@@ -340,8 +340,7 @@ int cam_cpas_register_client(
 		 * CSID/CDM fail permanently and broke the ISP pipeline.
 		 */
 		CAM_DBG(CAM_CPAS, "cpas intf not ready, defer client %s",
-			register_params && register_params->identifier ?
-			register_params->identifier : "?");
+			register_params ? register_params->identifier : "?");
 		return -EPROBE_DEFER;
 	}
 
