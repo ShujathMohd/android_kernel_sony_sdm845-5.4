@@ -8595,7 +8595,9 @@ static int tavil_get_channel_map(struct snd_soc_dai *dai,
 		dev_dbg(tavil->dev, "%s: dai_name = %s dai_id = %x  rx_num = %d\n",
 			__func__, dai->name, dai->id, i);
 		if (*rx_num == 0) {
-			dev_err(tavil->dev, "%s: Channel list empty for dai_name = %s dai_id = %x\n",
+			/* Race: hw_params before set_channel_map / during teardown. */
+			dev_dbg_ratelimited(tavil->dev,
+				"%s: Channel list empty for dai_name = %s dai_id = %x\n",
 				__func__, dai->name, dai->id);
 			ret = -EINVAL;
 		}
@@ -8621,7 +8623,8 @@ static int tavil_get_channel_map(struct snd_soc_dai *dai,
 		dev_dbg(tavil->dev, "%s: dai_name = %s dai_id = %x  tx_num = %d\n",
 			 __func__, dai->name, dai->id, i);
 		if (*tx_num == 0) {
-			dev_err(tavil->dev, "%s: Channel list empty for dai_name = %s dai_id = %x\n",
+			dev_dbg_ratelimited(tavil->dev,
+				"%s: Channel list empty for dai_name = %s dai_id = %x\n",
 				 __func__, dai->name, dai->id);
 			ret = -EINVAL;
 		}
