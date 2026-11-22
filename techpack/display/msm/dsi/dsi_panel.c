@@ -5062,16 +5062,15 @@ int dsi_panel_pre_disable(struct dsi_panel *panel)
 
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_PRE_OFF);
 	if (rc) {
-		DSI_ERR("[%s] failed to send DSI_CMD_SET_PRE_OFF cmds, rc=%d\n",
-		       panel->name, rc);
-		goto error;
+		pr_warn_ratelimited("[%s] failed to send DSI_CMD_SET_PRE_OFF cmds, rc=%d\n",
+				panel->name, rc);
+		rc = 0;
 	}
 
 #ifdef CONFIG_DRM_SDE_SPECIFIC_PANEL
 	dsi_panel_driver_pre_disable(panel);
 #endif /* CONFIG_DRM_SDE_SPECIFIC_PANEL */
 
-error:
 	mutex_unlock(&panel->panel_lock);
 	return rc;
 }
@@ -5139,12 +5138,11 @@ int dsi_panel_unprepare(struct dsi_panel *panel)
 
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_POST_OFF);
 	if (rc) {
-		DSI_ERR("[%s] failed to send DSI_CMD_SET_POST_OFF cmds, rc=%d\n",
-		       panel->name, rc);
-		goto error;
+		pr_warn_ratelimited("[%s] failed to send DSI_CMD_SET_POST_OFF cmds, rc=%d\n",
+				panel->name, rc);
+		rc = 0;
 	}
 
-error:
 	mutex_unlock(&panel->panel_lock);
 	return rc;
 }

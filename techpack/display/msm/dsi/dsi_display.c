@@ -8663,6 +8663,13 @@ int dsi_display_disable(struct dsi_display *display)
 		if (rc)
 			DSI_ERR("[%s]failed to disable DSI vid engine, rc=%d\n",
 			       display->name, rc);
+
+		if (!display->poms_pending && !is_skip_op_required(display)) {
+			rc = dsi_panel_disable(display->panel);
+			if (rc)
+				DSI_ERR("[%s] failed to disable DSI panel, rc=%d\n",
+					display->name, rc);
+		}
 	} else if (display->config.panel_mode == DSI_OP_CMD_MODE) {
 		/**
 		 * On POMS request , disable panel TE through
@@ -8676,6 +8683,18 @@ int dsi_display_disable(struct dsi_display *display)
 					&display->poms_te_work,
 					msecs_to_jiffies(100));
 		}
+		/*
+		 * Send panel OFF while the cmd engine is still held by the
+		 * display. Turning the engine off first left DCS 28/34/10
+		 * waiting 200 ms each for a DMA_DONE that never arrived
+		 * (Tama cmd-mode + TE), adding ~600 ms of blank latency.
+		 */
+		if (!display->poms_pending && !is_skip_op_required(display)) {
+			rc = dsi_panel_disable(display->panel);
+			if (rc)
+				DSI_ERR("[%s] failed to disable DSI panel, rc=%d\n",
+					display->name, rc);
+		}
 		rc = dsi_display_cmd_engine_disable(display);
 		if (rc)
 			DSI_ERR("[%s]failed to disable DSI cmd engine, rc=%d\n",
@@ -8683,13 +8702,6 @@ int dsi_display_disable(struct dsi_display *display)
 	} else {
 		DSI_ERR("[%s] Invalid configuration\n", display->name);
 		rc = -EINVAL;
-	}
-
-	if (!display->poms_pending && !is_skip_op_required(display)) {
-		rc = dsi_panel_disable(display->panel);
-		if (rc)
-			DSI_ERR("[%s] failed to disable DSI panel, rc=%d\n",
-				display->name, rc);
 	}
 
 	if (is_skip_op_required(display)) {
