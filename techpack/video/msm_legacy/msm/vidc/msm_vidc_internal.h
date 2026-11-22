@@ -43,6 +43,13 @@
 #define DEFAULT_WIDTH 1920
 #define MIN_SUPPORTED_WIDTH 32
 #define MIN_SUPPORTED_HEIGHT 32
+/*
+ * SDM845 Venus asserts (venus_enc_host_driver.c:4157) on MediaCodec's
+ * QCIF capability probe (144x176 @ 64 kbps) and SYS_ERROR-reloads FW.
+ * Advertise a safer encoder floor so probes skip QCIF; decode stays at 32.
+ */
+#define MIN_ENC_SUPPORTED_WIDTH 192
+#define MIN_ENC_SUPPORTED_HEIGHT 192
 #define DEFAULT_FPS 15
 #define MIN_NUM_OUTPUT_BUFFERS 1
 #define MIN_NUM_OUTPUT_BUFFERS_VP9 6

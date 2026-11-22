@@ -1644,6 +1644,20 @@ static void handle_session_init_done(enum hal_command_response cmd, void *data)
 			__func__, capability->codec, capability->domain);
 		memcpy(&inst->capability, capability,
 			sizeof(struct msm_vidc_capability));
+		/*
+		 * FW still reports min 32x32 for encode; MediaCodec then probes
+		 * QCIF and trips SDM845 Venus SYS_ERROR. Raise the advertised
+		 * encoder floor after the FW copy (decode unchanged).
+		 */
+		if (inst->session_type == MSM_VIDC_ENCODER) {
+			if (inst->capability.width.min < MIN_ENC_SUPPORTED_WIDTH)
+				inst->capability.width.min =
+					MIN_ENC_SUPPORTED_WIDTH;
+			if (inst->capability.height.min <
+					MIN_ENC_SUPPORTED_HEIGHT)
+				inst->capability.height.min =
+					MIN_ENC_SUPPORTED_HEIGHT;
+		}
 	} else {
 		dprintk(VIDC_ERR,
 			"Watch out : Some property may fail inst %pK\n", inst);

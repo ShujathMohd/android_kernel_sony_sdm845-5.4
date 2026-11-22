@@ -2988,9 +2988,9 @@ int msm_venc_inst_init(struct msm_vidc_inst *inst)
 	inst->prop.width[CAPTURE_PORT] = DEFAULT_WIDTH;
 	inst->prop.height[OUTPUT_PORT] = DEFAULT_HEIGHT;
 	inst->prop.width[OUTPUT_PORT] = DEFAULT_WIDTH;
-	inst->capability.height.min = MIN_SUPPORTED_HEIGHT;
+	inst->capability.height.min = MIN_ENC_SUPPORTED_HEIGHT;
 	inst->capability.height.max = DEFAULT_HEIGHT;
-	inst->capability.width.min = MIN_SUPPORTED_WIDTH;
+	inst->capability.width.min = MIN_ENC_SUPPORTED_WIDTH;
 	inst->capability.width.max = DEFAULT_WIDTH;
 	inst->capability.secure_output2_threshold.min = 0;
 	inst->capability.secure_output2_threshold.max = 0;
