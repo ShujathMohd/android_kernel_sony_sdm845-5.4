@@ -565,9 +565,8 @@ int dsi_panel_driver_post_power_off(struct dsi_panel *panel)
 		pr_err("%s: failed to disable vddio, rc=%d\n", __func__, rc);
 
 	rc = dsi_panel_driver_vddr_enable(panel, false);
-	if(rc) {
-		pr_err("%s: failed to enable vddr, rc=%d\n", __func__, rc);
-	}
+	if (rc)
+		pr_err("%s: failed to disable vddr, rc=%d\n", __func__, rc);
 
 	rc = dsi_panel_driver_vreg_ctrl(&panel->power_info, "vci", false);
 	if (rc)
@@ -1000,9 +999,10 @@ int dsi_panel_driver_parse_gpios(struct dsi_panel *panel)
 
 	spec_pdata->disp_vddr_en_gpio = of_get_named_gpio(panel->panel_of_node,
 						"somc,disp-vddr-en-gpio", 0);
-	if(!gpio_is_valid(spec_pdata->disp_vddr_en_gpio)) {
-		pr_err("%s: failed get disp vddr enable gpio\n", __func__);
-	}
+	/* LCD panels (apollo/akari/aurora) have no VDDR rail — OLED only. */
+	if (!gpio_is_valid(spec_pdata->disp_vddr_en_gpio))
+		pr_debug("%s: no somc,disp-vddr-en-gpio (OK for LCD)\n",
+			 __func__);
 
 error:
 	return rc;
@@ -1021,11 +1021,9 @@ int dsi_panel_driver_vddr_enable(struct dsi_panel *panel, bool en){
 
 	spec_pdata = panel->spec_pdata;
 
-	if(!gpio_is_valid(spec_pdata->disp_vddr_en_gpio)) {
-		DSI_ERR("[%s] disp_vddr_en_gpio is invalid\n", panel->name);
-		rc = -EINVAL;
+	/* Missing GPIO is normal on LCD; treat as no-op success. */
+	if (!gpio_is_valid(spec_pdata->disp_vddr_en_gpio))
 		goto exit;
-	}
 
 	gpio_set_value(spec_pdata->disp_vddr_en_gpio, en);
 
