@@ -112,12 +112,14 @@ enum fg_gen3_ext_iio_channels {
 
 static const char * const fg_gen3_ext_iio_chan_name[] = {
 	[CHARGE_QNOVO_ENABLE]		= "charge_qnovo_enable",
-	/* Match smb2-iio datasheet name (was "charge_done"). */
-	[CHARGE_DONE]			= "battery_charge_done",
 	/*
-	 * Parallel SMB1355 exports "charging_enabled". Tama has no parallel
-	 * charger; lookup fails with -ENODEV and is_parallel_charger_available()
-	 * correctly returns false. Keep the stock name for trees that do ship PL.
+	 * Consumer name from pmi8998.dtsi io-channel-names (not the smb2
+	 * datasheet label "battery_charge_done").
+	 */
+	[CHARGE_DONE]			= "charge_done",
+	/*
+	 * Parallel SMB1355 only. Tama has no PL charger; lookup fails with
+	 * -ENODEV and is_parallel_charger_available() returns false.
 	 */
 	[PARALLEL_CHARGING_ENABLED]	= "charging_enabled",
 };
