@@ -1123,8 +1123,8 @@ static void clearpad_set_irq(struct clearpad_t *this, bool enable)
 	int rc = atomic_cmpxchg(&this->irq_enabled, !enable, enable);
 
 	if (rc == enable) {
-		dev_err(&this->pdev->dev, "%s: unbalanced, tried to set %d\n",
-				__func__, enable);
+		dev_dbg(&this->pdev->dev, "%s: already %s\n",
+				__func__, enable ? "enabled" : "disabled");
 		return;
 	}
 	if (enable) {
@@ -4144,6 +4144,18 @@ static int clearpad_set_suspend_mode(struct clearpad_t *this)
 		HWLOGI(this, "set suspend mode\n");
 	else
 		HWLOGI(this, "change suspend mode\n");
+
+	/*
+	 * EARLY POWERDOWN calls unlock_power (which suspends when the last
+	 * user drops) and then set_suspend_mode again. Skip the sleep path
+	 * when we are already inactive; wakeup-gesture reconfig still runs.
+	 */
+	if (!this->dev_active &&
+	    !(this->force_sleep != FSMODE_KEEP &&
+	      this->wakeup_gesture.enabled)) {
+		HWLOGI(this, "already in sleep mode\n");
+		return 0;
+	}
 
 	if (this->force_sleep != FSMODE_KEEP &&
 	    this->wakeup_gesture.enabled) {
