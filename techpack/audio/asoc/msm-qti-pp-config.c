@@ -1233,7 +1233,8 @@ int msm_adsp_init_mixer_ctl_adm_pp_event_queue(struct snd_soc_pcm_runtime *rtd)
 	kctl = snd_soc_card_get_kcontrol(rtd->card, mixer_str);
 	kfree(mixer_str);
 	if (!kctl) {
-		pr_err("%s: failed to get kctl.\n", __func__);
+		/* Control registered only when QTI PP adds it (routing-v2). */
+		pr_debug("%s: %s kctl missing\n", __func__, mixer_ctl_name);
 		ret = -EINVAL;
 		goto done;
 	}
@@ -1287,7 +1288,7 @@ int msm_adsp_clean_mixer_ctl_adm_pp_event_queue(struct snd_soc_pcm_runtime *rtd)
 	kctl = snd_soc_card_get_kcontrol(rtd->card, mixer_str);
 	kfree(mixer_str);
 	if (!kctl) {
-		pr_err("%s: failed to get kctl.\n", __func__);
+		pr_debug("%s: %s kctl missing\n", __func__, mixer_ctl_name);
 		ret = -EINVAL;
 		goto done;
 	}
@@ -1925,9 +1926,79 @@ static const struct snd_kcontrol_new dtmf_detect_enable_mixer_controls[] = {
 	msm_qti_pp_put_dtmf_module_enable),
 };
 
+/*
+ * ADM COPP callback mixer — routing-v2 (sdm845) never registered this;
+ * only routing-auto did. Without it every PCM open/close logged
+ * "failed to get kctl" from msm_adsp_*_mixer_ctl_adm_pp_event_queue.
+ */
+static int msm_adm_copp_callback_event_info(struct snd_kcontrol *kcontrol,
+			struct snd_ctl_elem_info *uinfo)
+{
+	uinfo->type = SNDRV_CTL_ELEM_TYPE_BYTES;
+	uinfo->count =
+		sizeof(((struct snd_ctl_elem_value *)0)->value.bytes.data);
+	return 0;
+}
+
+static int msm_adm_copp_callback_event_get(struct snd_kcontrol *kcontrol,
+			struct snd_ctl_elem_value *ucontrol)
+{
+	uint32_t payload_size = 0;
+	struct dsp_adm_callback_list *oldest_event;
+	unsigned long spin_flags = 0;
+	struct dsp_adm_callback_prtd *kctl_prtd = NULL;
+	int ret = 0;
+
+	kctl_prtd = (struct dsp_adm_callback_prtd *)kcontrol->private_data;
+	if (kctl_prtd == NULL) {
+		pr_debug("%s: ADM PP event queue is not initialized.\n",
+			 __func__);
+		return -EINVAL;
+	}
+
+	spin_lock_irqsave(&kctl_prtd->prtd_spin_lock, spin_flags);
+	if (list_empty(&kctl_prtd->event_queue)) {
+		spin_unlock_irqrestore(&kctl_prtd->prtd_spin_lock, spin_flags);
+		return -EINVAL;
+	}
+
+	oldest_event = list_first_entry(&kctl_prtd->event_queue,
+					struct dsp_adm_callback_list, list);
+	list_del(&oldest_event->list);
+	kctl_prtd->event_count--;
+	spin_unlock_irqrestore(&kctl_prtd->prtd_spin_lock, spin_flags);
+
+	payload_size = oldest_event->event.payload_len;
+	memcpy(ucontrol->value.bytes.data, &oldest_event->event,
+	       sizeof(struct msm_adsp_event_data) + payload_size);
+	kfree(oldest_event);
+	return ret;
+}
+
+static int msm_adm_copp_callback_event_put(struct snd_kcontrol *kcontrol,
+			struct snd_ctl_elem_value *ucontrol)
+{
+	return 0;
+}
+
+static const struct snd_kcontrol_new adm_copp_callback_event_controls[] = {
+	{
+		.access = SNDRV_CTL_ELEM_ACCESS_READWRITE,
+		.iface  = SNDRV_CTL_ELEM_IFACE_MIXER,
+		.name   = DSP_ADM_CALLBACK,
+		.info   = msm_adm_copp_callback_event_info,
+		.get    = msm_adm_copp_callback_event_get,
+		.put    = msm_adm_copp_callback_event_put,
+	},
+};
+
 #ifdef CONFIG_QTI_PP
 void msm_qti_pp_add_controls(struct snd_soc_component *component)
 {
+	snd_soc_add_component_controls(component,
+			adm_copp_callback_event_controls,
+			ARRAY_SIZE(adm_copp_callback_event_controls));
+
 	snd_soc_add_component_controls(component, int_dp_vol_mixer_controls,
 			ARRAY_SIZE(int_dp_vol_mixer_controls));
 
