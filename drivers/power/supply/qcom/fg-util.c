@@ -1732,8 +1732,13 @@ bool is_chan_valid(struct fg_gen3_chip *chip,
 			if (rc == -EPROBE_DEFER)
 				chip->ext_iio_chans[chan] = NULL;
 
-			pr_err("Failed to get IIO channel %s, rc=%d\n",
-				fg_gen3_ext_iio_chan_name[chan], rc);
+			/* -ENODEV: optional channel (e.g. no parallel charger). */
+			if (rc == -ENODEV || rc == -ENXIO)
+				pr_debug("IIO channel %s unavailable, rc=%d\n",
+					 fg_gen3_ext_iio_chan_name[chan], rc);
+			else
+				pr_err("Failed to get IIO channel %s, rc=%d\n",
+				       fg_gen3_ext_iio_chan_name[chan], rc);
 			return false;
 		}
 	}

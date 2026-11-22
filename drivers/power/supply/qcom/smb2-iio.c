@@ -127,6 +127,14 @@ int smb2_iio_get_prop(struct smb_charger *chg, int channel, int *val)
 	case PSY_IIO_CURRENT_MAX:
 		rc = smblib_get_icl_current(chg, val);
 		break;
+	/*
+	 * battery.c (parallel FCC split) always queries MAIN_FCC_MAX.
+	 * SMB2 has no main_fcc_max field (unlike SMB5); report "no limit"
+	 * so the caller skips applying a cap instead of spamming -EINVAL.
+	 */
+	case PSY_IIO_MAIN_FCC_MAX:
+		*val = -EINVAL;
+		break;
 
 	/* DC */
 	case PSY_IIO_DC_REAL_TYPE:
@@ -259,13 +267,13 @@ int smb2_iio_get_prop(struct smb_charger *chg, int channel, int *val)
 #endif
 
 	default:
-		pr_err("get prop %d is not supported\n", channel);
+		pr_debug("get prop %d is not supported\n", channel);
 		rc = -EINVAL;
 		break;
 	}
 
 	if (rc < 0) {
-		pr_err("Couldn't get prop %d rc = %d\n", channel, rc);
+		pr_debug("Couldn't get prop %d rc = %d\n", channel, rc);
 		return rc;
 	}
 
@@ -481,14 +489,17 @@ int smb2_iio_set_prop(struct smb_charger *chg, int channel, int val)
 		break;
 #endif
 
+	case PSY_IIO_MAIN_FCC_MAX:
+		/* SMB2 has no parallel main_fcc_max store; ignore. */
+		break;
 	default:
-		pr_err("get prop %d is not supported\n", channel);
+		pr_debug("set prop %d is not supported\n", channel);
 		rc = -EINVAL;
 		break;
 	}
 
 	if (rc < 0) {
-		pr_err("Couldn't set prop %d rc = %d\n", channel, rc);
+		pr_debug("Couldn't set prop %d rc = %d\n", channel, rc);
 		return rc;
 	}
 
