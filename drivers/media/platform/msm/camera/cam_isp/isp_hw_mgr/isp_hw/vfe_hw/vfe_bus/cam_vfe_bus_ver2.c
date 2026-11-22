@@ -2330,10 +2330,14 @@ static int cam_vfe_bus_error_irq_top_half(uint32_t evt_id,
 	int i = 0;
 	struct cam_vfe_bus_ver2_priv  *bus_priv = th_payload->handler_priv;
 
-	CAM_ERR_RATE_LIMIT(CAM_ISP, "Bus Err IRQ");
+	/* Status0 0x4000 at Sony stream-on is known noise. */
+	pr_warn_ratelimited("CAM_WARN: %s: %s: %d Bus Err IRQ\n",
+		cam_get_module_name(CAM_ISP), __func__, __LINE__);
 	for (i = 0; i < th_payload->num_registers; i++) {
-		CAM_ERR_RATE_LIMIT(CAM_ISP, "IRQ_Status%d: 0x%x", i,
-			th_payload->evt_status_arr[i]);
+		pr_warn_ratelimited(
+			"CAM_WARN: %s: %s: %d IRQ_Status%d: 0x%x\n",
+			cam_get_module_name(CAM_ISP), __func__, __LINE__,
+			i, th_payload->evt_status_arr[i]);
 	}
 	cam_irq_controller_disable_irq(bus_priv->common_data.bus_irq_controller,
 		bus_priv->error_irq_handle);
