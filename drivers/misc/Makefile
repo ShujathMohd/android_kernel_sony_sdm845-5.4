@@ -80,3 +80,4 @@ obj-$(CONFIG_CXD224X_NFC)	+= cxd224x-i2c.o
 
 obj-$(CONFIG_NFC_CARILLON)	+= carillon/
 obj-$(CONFIG_SONY_CAMERA)	+= sony_camera/
+obj-$(CONFIG_DEADMAN)		+= deadman.o

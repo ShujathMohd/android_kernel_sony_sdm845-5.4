@@ -611,4 +611,16 @@ config SONY_CAMERA
 
 source "drivers/misc/carillon/Kconfig"
 
+
+config DEADMAN
+	bool "Boot stall deadman (bring-up)"
+	depends on INPUT
+	help
+	  Panic a fixed time after boot unless cancelled, so that a silent
+	  boot stall ends in a watchdog warm reset with the log preserved in
+	  ramoops. Armed with deadman.secs=<n>, cancelled by writing 0 to
+	  /sys/module/deadman/parameters/secs. deadman.powerkey=<n> also
+	  panics once the power key has been held for n seconds. While armed,
+	  a restart request panics too.
+
 endmenu
