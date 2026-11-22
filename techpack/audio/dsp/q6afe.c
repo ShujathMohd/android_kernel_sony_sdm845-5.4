@@ -3318,9 +3318,17 @@ static int afe_port_topology_deregister(u16 port_id)
 	    (build_branch_version != AVS_BUILD_BRANCH_VERSION_V0 &&
 	     build_branch_version != AVS_BUILD_BRANCH_VERSION_V3) ||
 	    afe_api_version < AFE_API_VERSION_V9) {
-		ret = -EINVAL;
-		pr_err("%s: AVS build versions mismatched %d\n",
-		       __func__, ret);
+		/*
+		 * Optional cleanup before re-sending topology after a failed
+		 * port start. SDM845 ADSP often reports a different AVS build
+		 * than the lahaina-era V2.9 check; callers ignore the rc, so
+		 * skip without spamming as a hard error.
+		 */
+		pr_debug_ratelimited(
+			"%s: skip topology deregister (AVS %u.%u.%u afe_api=%d)\n",
+			__func__, build_major_version, build_minor_version,
+			build_branch_version, afe_api_version);
+		ret = 0;
 		goto done;
 	}
 
