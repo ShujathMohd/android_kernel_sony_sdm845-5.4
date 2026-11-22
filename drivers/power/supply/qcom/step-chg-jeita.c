@@ -127,7 +127,13 @@ static bool is_bms_available(struct step_chg_info *chip)
 		if (IS_ERR(iio_list)) {
 			rc = PTR_ERR(iio_list);
 			if (rc != -EPROBE_DEFER) {
-				dev_err(chip->dev, "Failed to get channels, %d\n",
+				if (rc == -ENODEV || rc == -ENXIO)
+					dev_dbg(chip->dev,
+						"Failed to get channels, %d\n",
+						rc);
+				else
+					dev_err(chip->dev,
+						"Failed to get channels, %d\n",
 						rc);
 				chip->iio_chan_list_qg = ERR_PTR(-EINVAL);
 			}

@@ -6267,8 +6267,14 @@ static void bms_update_work(struct work_struct *work)
 		if (IS_ERR(fg_gen3_list)) {
 			rc = PTR_ERR(fg_gen3_list);
 			if (rc != -EPROBE_DEFER) {
-				dev_err(chg->dev, "Failed to get channels, %d\n",
-					rc);
+				if (rc == -ENODEV || rc == -ENXIO)
+					dev_dbg(chg->dev,
+						"Failed to get channels, %d\n",
+						rc);
+				else
+					dev_err(chg->dev,
+						"Failed to get channels, %d\n",
+						rc);
 				chg->iio_chan_list_fg_gen3 = ERR_PTR(-EINVAL);
 			}
 			return;

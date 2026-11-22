@@ -197,8 +197,14 @@ static bool is_cp_available(struct pl_data *chip)
 		if (IS_ERR(iio_list)) {
 			rc = PTR_ERR(iio_list);
 			if (rc != -EPROBE_DEFER) {
-				dev_err(chip->dev, "Failed to get channels, %d\n",
-					rc);
+				if (rc == -ENODEV || rc == -ENXIO)
+					dev_dbg(chip->dev,
+						"Failed to get channels, %d\n",
+						rc);
+				else
+					dev_err(chip->dev,
+						"Failed to get channels, %d\n",
+						rc);
 				chip->iio_chan_list_cp = ERR_PTR(-EINVAL);
 			}
 			return false;
@@ -1701,8 +1707,14 @@ static bool is_parallel_available(struct pl_data *chip)
 		if (IS_ERR(iio_list)) {
 			rc = PTR_ERR(iio_list);
 			if (rc != -EPROBE_DEFER) {
-				dev_err(chip->dev, "Failed to get channels, %d\n",
-					rc);
+				if (rc == -ENODEV || rc == -ENXIO)
+					dev_dbg(chip->dev,
+						"Failed to get channels, %d\n",
+						rc);
+				else
+					dev_err(chip->dev,
+						"Failed to get channels, %d\n",
+						rc);
 				chip->iio_chan_list_smb_parallel =
 				ERR_PTR(-EINVAL);
 			}

@@ -522,9 +522,19 @@ struct iio_channel **get_ext_channels(struct device *dev,
 
 		if (IS_ERR(iio_ch_ext[i])) {
 			rc = PTR_ERR(iio_ch_ext[i]);
-			if (rc != -EPROBE_DEFER)
-				dev_err(dev, "%s channel unavailable, %d\n",
+			/*
+			 * -ENODEV/-ENXIO: optional consumers (charge pump,
+			 * parallel SMB, IDTP wireless, FG resistance_id
+			 * without DT io-channels). Not an error on Tama.
+			 */
+			if (rc != -EPROBE_DEFER) {
+				if (rc == -ENODEV || rc == -ENXIO)
+					dev_dbg(dev, "%s channel unavailable, %d\n",
 						channel_map[i], rc);
+				else
+					dev_err(dev, "%s channel unavailable, %d\n",
+						channel_map[i], rc);
+			}
 			return ERR_PTR(rc);
 		}
 	}
