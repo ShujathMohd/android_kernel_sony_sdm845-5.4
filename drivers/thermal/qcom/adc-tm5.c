@@ -736,8 +736,9 @@ static int adc_tm5_set_trip_temp(struct adc_tm_sensor *sensor,
 		tm_config.low_thr_temp = low_temp;
 
 	if ((high_temp == INT_MAX) && (low_temp == INT_MIN)) {
-		pr_err("No trips to set\n");
-		return -EINVAL;
+		/* No active window — nothing to program; not an error. */
+		pr_debug("No trips to set\n");
+		return 0;
 	}
 
 	pr_debug("requested a low temp- %d and high temp- %d\n",
