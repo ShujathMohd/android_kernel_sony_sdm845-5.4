@@ -779,7 +779,11 @@ static const struct a6xx_protected_regs a630_protected_regs[] = {
 static const struct adreno_a6xx_core adreno_gpu_core_a630v2 = {
 	.base = {
 		DEFINE_ADRENO_REV(ADRENO_REV_A630, 6, 3, 0, ANY_ID),
-		.features = ADRENO_RPMH | ADRENO_IFPC |
+		/* No ADRENO_IFPC: wake from GPU_HW_IFPC (0x3) times out
+		 * ("GMU failed to move to ACTIVE") on Tama 5.4 + a630_gmu.
+		 * Keep idle at GPU_HW_ACTIVE; NAP still via force_no_nap.
+		 */
+		.features = ADRENO_RPMH |
 			ADRENO_GPMU | ADRENO_CONTENT_PROTECTION |
 			ADRENO_IOCOHERENT | ADRENO_PREEMPTION,
 		.gpudev = &adreno_a630_gpudev,
