@@ -14,6 +14,7 @@
 #define CREATE_TRACE_POINTS
 #define MAX_SSR_STRING_LEN 10
 #define MAX_DEBUG_LEVEL_STRING_LEN 15
+#include <linux/module.h>
 #include "msm_vidc_debug.h"
 #include "vidc_hfi_api.h"
 
@@ -27,7 +28,14 @@ EXPORT_SYMBOL(msm_vidc_debug_out);
 /* 0x18 = HFI_DEBUG_MSG_FATAL | HFI_DEBUG_MSG_ERROR */
 int msm_vidc_fw_debug = 0x18;
 int msm_vidc_fw_debug_mode = 1;
-int msm_vidc_fw_low_power_mode = 1;
+/* Tama: keep Venus FW out of HW power-collapse between sessions.
+ * First gallery/player opens were hitching while FW/regulators came back.
+ * debugfs fw_low_power_mode still overrides at runtime.
+ */
+int msm_vidc_fw_low_power_mode = 0;
+module_param_named(fw_low_power_mode, msm_vidc_fw_low_power_mode, int, 0644);
+MODULE_PARM_DESC(fw_low_power_mode,
+	"Venus FW low-power / HW power-collapse (0=keep warm, 1=allow LPM)");
 bool msm_vidc_fw_coverage = !true;
 bool msm_vidc_thermal_mitigation_disabled = !true;
 int msm_vidc_clock_voting = !1;
