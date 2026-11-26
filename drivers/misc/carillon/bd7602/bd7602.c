@@ -228,6 +228,31 @@ static int bd7602_probe(struct i2c_client *client,
 		goto err_exit;
 	}
 
+	/* Dual-NFC DT: skip /dev/bd7602-i2c when the LDO is not on the bus. */
+	if (i2c_check_functionality(client->adapter, I2C_FUNC_SMBUS_QUICK)) {
+		union i2c_smbus_data dummy;
+
+		ret = i2c_smbus_xfer(client->adapter, client->addr, 0,
+				     I2C_SMBUS_WRITE, 0, I2C_SMBUS_QUICK,
+				     &dummy);
+	} else {
+		u8 b;
+		struct i2c_msg msg = {
+			.addr = client->addr,
+			.flags = I2C_M_RD,
+			.len = 1,
+			.buf = &b,
+		};
+
+		ret = i2c_transfer(client->adapter, &msg, 1);
+	}
+	if (ret < 0) {
+		dev_info(&client->dev, "bd7602 not present at 0x%02x (ret=%d)\n",
+			 client->addr, ret);
+		ret = -ENODEV;
+		goto err_exit;
+	}
+
 	bd7602_dev = kzalloc(sizeof(*bd7602_dev), GFP_KERNEL);
 	if (bd7602_dev == NULL) {
 		dev_err(&client->dev,

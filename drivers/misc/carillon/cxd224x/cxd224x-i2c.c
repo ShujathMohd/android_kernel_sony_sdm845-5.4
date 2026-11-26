@@ -539,13 +539,13 @@ static int cxd224x_probe(struct i2c_client *client,
         dev_info(&client->dev, "%s, ven_gpio(%d)\n", __func__, platform_data->en_gpio);
         dev_info(&client->dev, "%s, irq_gpio(%d)\n", __func__, platform_data->irq_gpio);
         dev_info(&client->dev, "%s, wake_gpio(%d)\n", __func__, platform_data->wake_gpio);
-        
-	irq_gpio_ok=1;
+
         client->irq = gpio_to_irq(platform_data->irq_gpio);
         if (client->irq<0)
         {
                 dev_err(&client->dev, "%s, failed to allocate irq=%d\n", __func__, client->irq);
-		return -ENODEV;
+		ret = -ENODEV;
+		goto err_exit;
         }
         dev_info(&client->dev, "%s, irq(%d)\n", __func__, client->irq);
 
@@ -575,6 +575,43 @@ static int cxd224x_probe(struct i2c_client *client,
 		goto err_exit;
 	wake_gpio_ok=1;
         ret = gpio_direction_output(platform_data->wake_gpio,0);
+
+	/*
+	 * Dual-NFC DT: wake is shared with PN553 DWLD (TLMM 62). ACK-detect
+	 * with wake asserted; on absence free wake so PN553 can claim it.
+	 */
+	gpio_set_value(platform_data->wake_gpio, 1);
+	usleep_range(10000, 11000);
+	if (i2c_check_functionality(client->adapter, I2C_FUNC_SMBUS_QUICK)) {
+		union i2c_smbus_data dummy;
+
+		ret = i2c_smbus_xfer(client->adapter, client->addr, 0,
+				     I2C_SMBUS_WRITE, 0, I2C_SMBUS_QUICK,
+				     &dummy);
+	} else {
+		u8 b;
+		struct i2c_msg msg = {
+			.addr = client->addr,
+			.flags = I2C_M_RD,
+			.len = 1,
+			.buf = &b,
+		};
+
+		ret = i2c_transfer(client->adapter, &msg, 1);
+	}
+	gpio_set_value(platform_data->wake_gpio, 0);
+	if (ret < 0) {
+		dev_info(&client->dev,
+			 "cxd224x not present at 0x%02x (ret=%d)\n",
+			 client->addr, ret);
+		ret = -ENODEV;
+		goto err_exit;
+	}
+
+	ret = gpio_request(platform_data->irq_gpio, "nfc_int");
+	if (ret)
+		goto err_exit;
+	irq_gpio_ok = 1;
 
 	cxd224x_dev = kzalloc(sizeof(*cxd224x_dev), GFP_KERNEL);
 	if (cxd224x_dev == NULL) {

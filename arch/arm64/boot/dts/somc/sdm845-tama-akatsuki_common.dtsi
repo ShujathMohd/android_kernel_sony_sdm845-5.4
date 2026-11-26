@@ -421,3 +421,4 @@
 #include "somc-tama-touch_akatsuki.dtsi"
 #include "charger-tama-common.dtsi"
 #include "charger-tama-akatsuki.dtsi"
+#include "somc-tama-nfc_dual.dtsi"

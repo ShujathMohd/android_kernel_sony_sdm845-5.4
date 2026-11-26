@@ -1266,7 +1266,70 @@ static int pn544_probe(struct i2c_client *client,
         pr_err("%s : need I2C_FUNC_I2C\n", __func__);
         return  -ENODEV;
     }
-#if !DRAGON_NFC
+#if DRAGON_NFC
+    /*
+     * Dual-NFC DT: PN553 and Carillon share TLMM 62/63. Request VEN
+     * (device-private), pulse it, and ACK-detect before claiming the
+     * shared IRQ/FW GPIOs so a missing PN553 fails without blocking
+     * Carillon.
+     */
+    ret = gpio_request(platform_data->ven_gpio, "nfc_ven");
+    if (ret)
+        return ret;
+    ret = gpio_direction_output(platform_data->ven_gpio, 1);
+    if (ret) {
+        gpio_free(platform_data->ven_gpio);
+        return ret;
+    }
+    usleep_range(10000, 11000);
+    if (i2c_check_functionality(client->adapter, I2C_FUNC_SMBUS_QUICK)) {
+        union i2c_smbus_data dummy;
+
+        ret = i2c_smbus_xfer(client->adapter, client->addr, 0,
+                             I2C_SMBUS_WRITE, 0, I2C_SMBUS_QUICK,
+                             &dummy);
+    } else {
+        u8 b;
+        struct i2c_msg msg = {
+            .addr = client->addr,
+            .flags = I2C_M_RD,
+            .len = 1,
+            .buf = &b,
+        };
+
+        ret = i2c_transfer(client->adapter, &msg, 1);
+    }
+    gpio_set_value(platform_data->ven_gpio, 0);
+    if (ret < 0) {
+        pr_info("%s: PN553 not present at 0x%02x (ret=%d)\n",
+            __func__, client->addr, ret);
+        gpio_free(platform_data->ven_gpio);
+        return -ENODEV;
+    }
+    ret = gpio_request(platform_data->irq_gpio, "nfc_int");
+    if (ret) {
+        gpio_free(platform_data->ven_gpio);
+        return ret;
+    }
+    if (platform_data->firm_gpio) {
+        ret = gpio_request(platform_data->firm_gpio, "nfc_firm");
+        if (ret) {
+            gpio_free(platform_data->irq_gpio);
+            gpio_free(platform_data->ven_gpio);
+            return ret;
+        }
+    }
+    if (gpio_is_valid(platform_data->ese_pwr_gpio)) {
+        ret = gpio_request(platform_data->ese_pwr_gpio, "nfc_ese_pwr");
+        if (ret) {
+            if (platform_data->firm_gpio)
+                gpio_free(platform_data->firm_gpio);
+            gpio_free(platform_data->irq_gpio);
+            gpio_free(platform_data->ven_gpio);
+            return ret;
+        }
+    }
+#else
     ret = gpio_request(platform_data->irq_gpio, "nfc_int");
     if (ret)
         return  -ENODEV;

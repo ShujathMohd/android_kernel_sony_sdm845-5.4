@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Both PN553 (Global) and Carillon (JP) on the same I2C bus / shared
+ * TLMM 62+63. Drivers ACK-detect before claiming those GPIOs so only
+ * the present chip registers /dev/{pn553,cxd224x-i2c,bd7602-i2c}.
+ * Userspace init.tama.nfc.sh picks the stack from whichever /dev appears.
+ */
+
+#include "somc-tama-nfc_pn553.dtsi"
+#include "somc-tama-nfc_carillon.dtsi"

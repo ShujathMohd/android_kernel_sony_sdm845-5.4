@@ -99,3 +99,4 @@
 #include "somc-tama-touch_akari.dtsi"
 #include "charger-tama-common.dtsi"
 #include "charger-tama-akari.dtsi"
+#include "somc-tama-nfc_dual.dtsi"

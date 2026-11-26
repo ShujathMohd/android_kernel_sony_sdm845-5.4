@@ -73,3 +73,4 @@
 #include "somc-tama-touch_apollo.dtsi"
 #include "charger-tama-common.dtsi"
 #include "charger-tama-apollo.dtsi"
+#include "somc-tama-nfc_dual.dtsi"
