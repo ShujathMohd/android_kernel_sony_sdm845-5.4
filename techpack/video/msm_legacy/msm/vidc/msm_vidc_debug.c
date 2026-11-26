@@ -38,7 +38,15 @@ MODULE_PARM_DESC(fw_low_power_mode,
 	"Venus FW low-power / HW power-collapse (0=keep warm, 1=allow LPM)");
 bool msm_vidc_fw_coverage = !true;
 bool msm_vidc_thermal_mitigation_disabled = !true;
-int msm_vidc_clock_voting = !1;
+/*
+ * Tama: camera→gallery handoff starts decode while preview is still
+ * streaming; DCVS leaves core_clk at Load_Low (100 MHz) and first play
+ * hitches. Pin Load_High (200 MHz) so decode is not starved. 0 = DCVS.
+ */
+int msm_vidc_clock_voting = 200000000;
+module_param_named(clock_voting, msm_vidc_clock_voting, int, 0644);
+MODULE_PARM_DESC(clock_voting,
+	"Force Venus core clock (Hz); 0 = allow DCVS");
 bool msm_vidc_syscache_disable = !true;
 
 #define MAX_DBG_BUF_SIZE 4096

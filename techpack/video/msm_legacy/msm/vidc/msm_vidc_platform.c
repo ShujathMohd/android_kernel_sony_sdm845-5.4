@@ -692,9 +692,14 @@ static struct msm_vidc_common_data sdm845_common_data[] = {
 		.key = "qcom,debug-timeout",
 		.value = 0,
 	},
+	/*
+	 * Tama: DCVS Load_Low (100 MHz) under concurrent camera preview +
+	 * gallery decode is the camera-thumbnail first-play hitch. Off;
+	 * msm_vidc_clock_voting also pins 200 MHz by default.
+	 */
 	{
 		.key = "qcom,dcvs",
-		.value = 1,
+		.value = 0,
 	},
 	{
 		.key = "qcom,fw-cycles",
