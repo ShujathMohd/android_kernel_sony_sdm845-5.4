@@ -638,9 +638,15 @@ static struct msm_vidc_common_data sdm845_common_data[] = {
 		.key = "qcom,never-unload-fw",
 		.value = 1,
 	},
+	/*
+	 * Tama: SW power-collapse after power-collapse-delay (1.5s) forces
+	 * "Resuming from power collapse" on the next gallery/player open —
+	 * that is the remaining first-play hitch after fw_low_power_mode=0
+	 * (HW PC). Keep Venus powered between sessions.
+	 */
 	{
 		.key = "qcom,sw-power-collapse",
-		.value = 1,
+		.value = 0,
 	},
 	{
 		.key = "qcom,domain-attr-non-fatal-faults",
