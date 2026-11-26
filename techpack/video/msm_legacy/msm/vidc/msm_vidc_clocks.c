@@ -764,6 +764,21 @@ int msm_vidc_set_clocks(struct msm_vidc_core *core)
 	mutex_lock(&core->lock);
 	increment = false;
 	decrement = true;
+	/*
+	 * Pin floor before the per-session walk. Camera record→preview
+	 * briefly leaves every OUTPUT plane empty; the old continue path
+	 * skipped clock_voting and collapsed core_clk to Load_Low (100 MHz)
+	 * for the first gallery decode frames.
+	 */
+	if (msm_vidc_clock_voting) {
+		dprintk(VIDC_PROF,
+			"msm_vidc_clock_voting %d\n",
+			 msm_vidc_clock_voting);
+		freq_core_max = msm_vidc_clock_voting;
+		decrement = false;
+		goto pick_rate;
+	}
+
 	list_for_each_entry(inst, &core->instances, list) {
 		device_addr = 0;
 		filled_len = 0;
@@ -796,15 +811,6 @@ int msm_vidc_set_clocks(struct msm_vidc_core *core)
 
 		freq_core_max = max_t(unsigned long, freq_core_1, freq_core_2);
 
-		if (msm_vidc_clock_voting) {
-			dprintk(VIDC_PROF,
-				"msm_vidc_clock_voting %d\n",
-				 msm_vidc_clock_voting);
-			freq_core_max = msm_vidc_clock_voting;
-			decrement = false;
-			break;
-		}
-
 		if (inst->clk_data.turbo_mode) {
 			dprintk(VIDC_PROF,
 				"Found an instance with Turbo request\n");
@@ -819,6 +825,8 @@ int msm_vidc_set_clocks(struct msm_vidc_core *core)
 		if (!(inst->clk_data.dcvs_flags & MSM_VIDC_DCVS_DECR))
 			decrement = false;
 	}
+
+pick_rate:
 
 	/*
 	 * keep checking from lowest to highest rate until
