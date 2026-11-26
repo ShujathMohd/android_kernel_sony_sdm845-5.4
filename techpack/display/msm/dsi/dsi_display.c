@@ -7,6 +7,8 @@
 #include <linux/list.h>
 #include <linux/of.h>
 #include <linux/of_gpio.h>
+#include <linux/gpio.h>
+#include <linux/delay.h>
 #include <linux/err.h>
 
 #include "msm_drv.h"
@@ -820,21 +822,58 @@ static int dsi_display_status_bta_request(struct dsi_display *display)
 	return rc;
 }
 
+static int dsi_display_status_check_te_poll(struct dsi_display *display,
+		unsigned int timeout_ms)
+{
+	unsigned long timeout;
+	int prev, val;
+
+	/*
+	 * SDM845 cmd-mode TE is muxed as mdp_vsync for SDE tear-check.
+	 * The msmgpio TE_GPIO IRQ is requested but never fires on Tama
+	 * (irq counts stay 0 across CPUs), so IRQ completion alone always
+	 * false-fails into PANEL_DEAD. TLMM still samples the pin — poll
+	 * for a falling edge (same sense as IRQF_TRIGGER_FALLING).
+	 */
+	prev = gpio_get_value(display->disp_te_gpio);
+	timeout = jiffies + msecs_to_jiffies(timeout_ms);
+	while (time_before(jiffies, timeout)) {
+		val = gpio_get_value(display->disp_te_gpio);
+		if (prev && !val)
+			return 0;
+		prev = val;
+		udelay(100);
+	}
+
+	return -ETIMEDOUT;
+}
+
 static int dsi_display_status_check_te(struct dsi_display *display,
 		int rechecks)
 {
 	int rc = 1, i = 0;
-	int const esd_te_timeout = msecs_to_jiffies(3*20);
+	int const esd_te_timeout_ms = 3 * 20;
 
 	if (!rechecks)
 		return rc;
 
+	if (!gpio_is_valid(display->disp_te_gpio))
+		return -EINVAL;
+
+	/*
+	 * Keep IRQ enabled so platforms where TE_GPIO works still complete
+	 * early via the handler; always fall back to polling within the
+	 * same timeout so mdp_vsync TE (Tama) is not a hard fail.
+	 */
 	dsi_display_change_te_irq_status(display, true);
 
 	for (i = 0; i < rechecks; i++) {
 		reinit_completion(&display->esd_te_gate);
+
 		if (!wait_for_completion_timeout(&display->esd_te_gate,
-					esd_te_timeout)) {
+				msecs_to_jiffies(1)) &&
+		    dsi_display_status_check_te_poll(display,
+				esd_te_timeout_ms)) {
 			DSI_ERR("TE check failed\n");
 			dsi_display_change_te_irq_status(display, false);
 			return -EINVAL;
@@ -891,6 +930,17 @@ int dsi_display_check_status(struct drm_connector *connector, void *display,
 			(panel->panel_mode == DSI_OP_VIDEO_MODE))
 		te_rechecks = 0;
 
+	/*
+	 * pp-done timeout recovery (sde_connector_esd_status) passes
+	 * te_check_override to probe panel TE even when ESD is unset
+	 * (Tama stock: no qcom,esd-check-enabled → ESD_MODE_MAX). Match
+	 * SDM845 4.19: force PANEL_TE for that probe. IRQ-based TE wait
+	 * alone is insufficient on mdp_vsync — see check_te poll fallback.
+	 */
+	if (te_check_override && te_rechecks &&
+	    gpio_is_valid(dsi_display->disp_te_gpio))
+		status_mode = ESD_MODE_PANEL_TE;
+
 	ret = dsi_display_clk_ctrl(dsi_display->dsi_clk_handle,
 		DSI_ALL_CLKS, DSI_CLK_ON);
 	if (ret)
@@ -911,6 +961,8 @@ int dsi_display_check_status(struct drm_connector *connector, void *display,
 	} else {
 		DSI_WARN("Unsupported check status mode: %d\n", status_mode);
 		panel->esd_config.esd_enabled = false;
+		/* Override TE is only valid atop a real ESD mode. */
+		te_check_override = false;
 	}
 
 	/*

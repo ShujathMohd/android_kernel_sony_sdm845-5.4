@@ -531,14 +531,17 @@ static int _sde_encoder_phys_cmd_handle_ppdone_timeout(
 	}
 
 	/*
-	 * if the recovery event is registered by user, don't panic
-	 * trigger panic on first timeout if no listener registered
+	 * if the recovery event is registered by user, notify it.
+	 * Without a listener, dump for debug but do not panic: on Tama the
+	 * pp-done timeout path previously escaped panic only by falsely
+	 * declaring PANEL_DEAD (broken GPIO TE IRQ on mdp_vsync). Prefer
+	 * HW reset + continue over reboot/panic on a recoverable timeout.
 	 */
 	if (recovery_events)
 		sde_connector_event_notify(conn, DRM_EVENT_SDE_HW_RECOVERY,
 				sizeof(uint8_t), SDE_RECOVERY_CAPTURE);
-	else if (cmd_enc->pp_timeout_report_cnt)
-		SDE_DBG_DUMP("dsi_dbg_bus", "panic");
+	else if (cmd_enc->pp_timeout_report_cnt == 1)
+		SDE_DBG_DUMP("dsi_dbg_bus");
 
 	/* request a ctl reset before the next kickoff */
 	phys_enc->enable_state = SDE_ENC_ERR_NEEDS_HW_RESET;
